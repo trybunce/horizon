@@ -2,7 +2,9 @@
 
 namespace Laravel\Horizon\Listeners;
 
+use Illuminate\Queue\Events\JobInterrupted;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\QueueFailedOver;
 use Illuminate\Queue\Jobs\RedisJob;
 use Illuminate\Support\InteractsWithTime;
 use Illuminate\Support\Str;
@@ -33,6 +35,13 @@ class LogJobLifecycle
      * @var \Laravel\Horizon\ReleaseReasons
      */
     public $reasons;
+
+    /**
+     * The time a failed-over push was last logged, keyed by connection.
+     *
+     * @var array
+     */
+    protected static $failedOverAt = [];
 
     /**
      * Create a new listener instance.
@@ -215,5 +224,74 @@ class LogJobLifecycle
             "timed out after {$event->timeout}s on [{$event->job->getQueue()}] and ".($willRetry ? 'will be retried' : 'was marked as failed'),
             ['timeout' => $event->timeout, 'will_retry' => $willRetry]
         );
+    }
+
+    /**
+     * Log a running job whose worker was told to stop.
+     *
+     * @param  \Illuminate\Queue\Events\JobInterrupted  $event
+     * @return void
+     */
+    public function interrupted(JobInterrupted $event)
+    {
+        if (! $event->job instanceof RedisJob || $event->signal === SIGALRM) {
+            return;
+        }
+
+        $payload = new JobPayload($event->job->getReservedJob());
+
+        $this->reasons->set($payload->id(), 'interrupted');
+
+        $signal = $this->signalName($event->signal);
+
+        $this->logger->job(
+            'info', 'job.interrupted', $payload, $event->connectionName, $event->job->getQueue(),
+            "was interrupted by {$signal} while running on [{$event->job->getQueue()}]",
+            ['signal' => $signal]
+        );
+    }
+
+    /**
+     * Log a push that the failover driver sent to another connection.
+     *
+     * Only the first failure on a connection in a minute is logged, so an outage does not flood the log.
+     *
+     * @param  \Illuminate\Queue\Events\QueueFailedOver  $event
+     * @return void
+     */
+    public function failedOver(QueueFailedOver $event)
+    {
+        $connection = (string) $event->connectionName;
+
+        if ((static::$failedOverAt[$connection] ?? 0) > time() - 60) {
+            return;
+        }
+
+        static::$failedOverAt[$connection] = time();
+
+        $this->logger->log('warning', "A push to the [{$connection}] connection failed and the job was sent to the next failover connection, where Horizon may not see it", [
+            'event' => 'queue.failed_over',
+            'connection' => $connection,
+            'job' => is_object($event->command) ? get_class($event->command) : (string) $event->command,
+            'exception' => get_class($event->exception),
+            'message' => $event->exception->getMessage(),
+        ]);
+    }
+
+    /**
+     * Get the readable name of the given signal.
+     *
+     * @param  int  $signal
+     * @return string
+     */
+    protected function signalName($signal)
+    {
+        return match ($signal) {
+            SIGTERM => 'SIGTERM',
+            SIGINT => 'SIGINT',
+            SIGQUIT => 'SIGQUIT',
+            SIGUSR2 => 'SIGUSR2',
+            default => "signal {$signal}",
+        };
     }
 }

@@ -3,7 +3,9 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Illuminate\Foundation\Application;
+use Illuminate\Queue\Events\JobInterrupted;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\QueueFailedOver;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
@@ -11,6 +13,7 @@ use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\Jobs\RetryFailedJob;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Monolog\Handler\TestHandler;
+use RuntimeException;
 
 class JobLifecycleLoggingTest extends IntegrationTest
 {
@@ -179,6 +182,62 @@ class JobLifecycleLoggingTest extends IntegrationTest
         $this->assertSame(90, $expired['context']['retry_after']);
         $this->assertSame(1, $expired['context']['attempt']);
         $this->assertNull($this->recordFor('job.migrated'));
+    }
+
+    public function test_interrupted_job_is_logged_and_its_release_carries_the_reason()
+    {
+        if (! class_exists(JobInterrupted::class)) {
+            $this->markTestSkipped('Requires Laravel 13.7 or newer.');
+        }
+
+        $id = Queue::push(new Jobs\BasicJob);
+        $job = Queue::connection('redis')->pop('default');
+
+        event(new JobInterrupted('redis', $job, SIGTERM));
+        $job->release(5);
+
+        $interrupted = $this->recordFor('job.interrupted');
+
+        $this->assertSame('info', $interrupted['level']);
+        $this->assertSame("[job:{$id}] was interrupted by SIGTERM while running on [default]", $interrupted['message']);
+        $this->assertSame('SIGTERM', $interrupted['context']['signal']);
+        $this->assertSame('interrupted', $this->recordFor('job.released')['context']['reason']);
+    }
+
+    public function test_timeout_signal_is_not_logged_as_an_interruption()
+    {
+        if (! class_exists(JobInterrupted::class)) {
+            $this->markTestSkipped('Requires Laravel 13.7 or newer.');
+        }
+
+        Queue::push(new Jobs\BasicJob);
+        $job = Queue::connection('redis')->pop('default');
+
+        event(new JobInterrupted('redis', $job, SIGALRM));
+
+        $this->assertNull($this->recordFor('job.interrupted'));
+    }
+
+    public function test_failed_over_push_is_logged_once_per_outage()
+    {
+        if (! class_exists(QueueFailedOver::class)) {
+            $this->markTestSkipped('Requires the failover queue driver.');
+        }
+
+        event(new QueueFailedOver('redis', new Jobs\BasicJob, new RuntimeException('Connection refused')));
+        event(new QueueFailedOver('redis', new Jobs\BasicJob, new RuntimeException('Connection refused')));
+
+        $failedOver = collect($this->records())->where('event', 'queue.failed_over')->values();
+
+        $this->assertCount(1, $failedOver);
+        $this->assertSame('warning', $failedOver[0]['level']);
+        $this->assertSame([
+            'event' => 'queue.failed_over',
+            'connection' => 'redis',
+            'job' => Jobs\BasicJob::class,
+            'exception' => RuntimeException::class,
+            'message' => 'Connection refused',
+        ], $failedOver[0]['context']);
     }
 
     public function test_unknown_channel_falls_back_to_the_default_channel()

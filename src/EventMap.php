@@ -51,6 +51,14 @@ trait EventMap
             Listeners\LogJobLifecycle::class.'@timedOut',
         ],
 
+        \Illuminate\Queue\Events\JobInterrupted::class => [
+            Listeners\LogJobLifecycle::class.'@interrupted',
+        ],
+
+        \Illuminate\Queue\Events\QueueFailedOver::class => [
+            Listeners\LogJobLifecycle::class.'@failedOver',
+        ],
+
         \Illuminate\Queue\Events\JobFailed::class => [
             Listeners\ForgetJobTimer::class,
             Listeners\MarshalFailedEvent::class,
