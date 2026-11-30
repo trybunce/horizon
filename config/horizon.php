@@ -87,6 +87,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Job Lifecycle Log Channel
+    |--------------------------------------------------------------------------
+    |
+    | When set, Horizon logs every transition a queued job makes to this log
+    | channel. Each event uses a fixed level, so the channel's own level
+    | controls the volume. Leave this empty to turn the logging off.
+    |
+    */
+
+    'log_channel' => env('HORIZON_LOG_CHANNEL'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |

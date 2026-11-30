@@ -1,0 +1,146 @@
+<?php
+
+namespace Laravel\Horizon\Tests\Feature;
+
+use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Horizon\Events\JobsMigrated;
+use Laravel\Horizon\Jobs\RetryFailedJob;
+use Laravel\Horizon\Tests\IntegrationTest;
+use Monolog\Handler\TestHandler;
+
+class JobLifecycleLoggingTest extends IntegrationTest
+{
+    protected function getEnvironmentSetUp($app)
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $app['config']->set('logging.channels.queue', [
+            'driver' => 'monolog',
+            'handler' => TestHandler::class,
+            'level' => 'debug',
+        ]);
+
+        $app['config']->set('horizon.log_channel', 'queue');
+    }
+
+    public function test_nothing_is_logged_when_no_channel_is_configured()
+    {
+        config(['horizon.log_channel' => null, 'logging.default' => 'queue']);
+
+        Queue::push(new Jobs\BasicJob);
+        $this->work();
+
+        $this->assertSame([], $this->records());
+    }
+
+    public function test_successful_job_logs_pending_reserved_and_completed_at_debug()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+        $this->work();
+
+        $records = $this->records();
+
+        $this->assertSame(['job.pending', 'job.reserved', 'job.completed'], array_column($records, 'event'));
+        $this->assertSame(['debug', 'debug', 'debug'], array_column($records, 'level'));
+        $this->assertSame("[job:{$id}] queued onto [default]", $records[0]['message']);
+        $this->assertSame([
+            'event' => 'job.pending',
+            'job_id' => $id,
+            'job' => Jobs\BasicJob::class,
+            'connection' => 'redis',
+            'queue' => 'default',
+        ], $records[0]['context']);
+    }
+
+    public function test_delayed_job_notes_its_delay()
+    {
+        if (version_compare(Application::VERSION, '12.11.0', '<')) {
+            $this->markTestSkipped('Requires Laravel 12.11 or newer.');
+        }
+
+        $id = Queue::later(30, new Jobs\BasicJob);
+
+        $this->assertSame("[job:{$id}] queued onto [default] (delayed 30s)", $this->records()[0]['message']);
+    }
+
+    public function test_released_job_logs_its_delay_at_info()
+    {
+        $id = Queue::push(new Jobs\ReleasingJob);
+        $this->work();
+
+        $released = $this->recordFor('job.released');
+
+        $this->assertSame('info', $released['level']);
+        $this->assertSame("[job:{$id}] released back to [default] (delay=10s)", $released['message']);
+        $this->assertSame(10, $released['context']['delay']);
+    }
+
+    public function test_failed_job_logs_the_exception_at_error()
+    {
+        $id = Queue::push(new Jobs\FailingJob);
+        $this->work();
+
+        $failed = $this->recordFor('job.failed');
+
+        $this->assertSame('error', $failed['level']);
+        $this->assertSame("[job:{$id}] failed on [default] and will not be retried (Exception)", $failed['message']);
+        $this->assertSame('Exception', $failed['context']['exception']);
+        $this->assertSame('Job Failed', $failed['context']['message']);
+        $this->assertNull($this->recordFor('job.completed'));
+    }
+
+    public function test_migrated_jobs_are_logged_at_info()
+    {
+        $payload = json_encode(['id' => 'migrated-1', 'displayName' => Jobs\BasicJob::class]);
+
+        event((new JobsMigrated([$payload]))->connection('redis')->queue('default'));
+
+        $migrated = $this->recordFor('job.migrated');
+
+        $this->assertSame('info', $migrated['level']);
+        $this->assertSame('[job:migrated-1] migrated to [default] and is ready to run', $migrated['message']);
+    }
+
+    public function test_retried_job_logs_the_new_job_id_against_the_failed_job()
+    {
+        $id = Queue::push(new Jobs\FailingJob);
+        $this->work();
+
+        dispatch(new RetryFailedJob($id));
+
+        $retried = $this->recordFor('job.retried');
+
+        $this->assertSame('info', $retried['level']);
+        $this->assertSame($id, $retried['context']['job_id']);
+        $this->assertNotSame($id, $retried['context']['retry_id']);
+        $this->assertSame("[job:{$id}] retried as [job:{$retried['context']['retry_id']}]", $retried['message']);
+    }
+
+    public function test_unknown_channel_falls_back_to_the_default_channel()
+    {
+        config(['horizon.log_channel' => 'missing', 'logging.default' => 'queue']);
+
+        Queue::push(new Jobs\BasicJob);
+
+        $this->assertSame('job.pending', $this->records()[0]['event']);
+    }
+
+    protected function recordFor(string $event): ?array
+    {
+        return collect($this->records())->firstWhere('event', $event);
+    }
+
+    protected function records(): array
+    {
+        $handler = Log::channel('queue')->getLogger()->getHandlers()[0];
+
+        return collect($handler->getRecords())->map(fn ($record) => [
+            'level' => $record->level->toPsrLogLevel(),
+            'message' => $record->message,
+            'event' => $record->context['event'] ?? null,
+            'context' => $record->context,
+        ])->all();
+    }
+}

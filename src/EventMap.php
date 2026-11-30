@@ -12,6 +12,7 @@ trait EventMap
     protected $events = [
         Events\JobPending::class => [
             Listeners\StoreJob::class,
+            Listeners\LogJobLifecycle::class.'@pending',
         ],
 
         Events\JobPushed::class => [
@@ -21,19 +22,23 @@ trait EventMap
         Events\JobReserved::class => [
             Listeners\MarkJobAsReserved::class,
             Listeners\StartTimingJob::class,
+            Listeners\LogJobLifecycle::class.'@reserved',
         ],
 
         Events\JobReleased::class => [
             Listeners\MarkJobAsReleased::class,
+            Listeners\LogJobLifecycle::class.'@released',
         ],
 
         Events\JobDeleted::class => [
             Listeners\MarkJobAsComplete::class,
             Listeners\UpdateJobMetrics::class,
+            Listeners\LogJobLifecycle::class.'@completed',
         ],
 
         Events\JobsMigrated::class => [
             Listeners\MarkJobsAsMigrated::class,
+            Listeners\LogJobLifecycle::class.'@migrated',
         ],
 
         \Illuminate\Queue\Events\JobExceptionOccurred::class => [
@@ -48,6 +53,7 @@ trait EventMap
         Events\JobFailed::class => [
             Listeners\MarkJobAsFailed::class,
             Listeners\StoreTagsForFailedJob::class,
+            Listeners\LogJobLifecycle::class.'@failed',
         ],
 
         Events\MasterSupervisorLooped::class => [
