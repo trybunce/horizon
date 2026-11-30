@@ -1,10 +1,12 @@
 <script type="text/ecmascript-6">
     import phpunserialize from 'phpunserialize'
     import StackTrace from '@/components/Stacktrace.vue'
+    import PreviousAttempts from '@/components/PreviousAttempts.vue'
 
     export default {
         components: {
             'stack-trace': StackTrace,
+            'previous-attempts': PreviousAttempts,
         },
 
 
@@ -179,6 +181,8 @@
                 <stack-trace :trace="job.exception.split('\n')"></stack-trace>
             </div>
         </div>
+
+        <previous-attempts v-if="ready" :attempts="job.previous_attempts"></previous-attempts>
 
         <div class="card overflow-hidden mt-4" v-if="ready">
             <div class="card-header d-flex align-items-center justify-content-between">

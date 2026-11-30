@@ -100,6 +100,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Previous Attempt Failures
+    |--------------------------------------------------------------------------
+    |
+    | When an attempt throws but the job will be retried, Horizon keeps the
+    | failure so it can be shown with the job. This is the number of these
+    | failures kept per job, oldest dropped first. Use 0 to keep none.
+    |
+    */
+
+    'attempt_exceptions' => 1,
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |

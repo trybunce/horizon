@@ -10,6 +10,7 @@ use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\JobLogger;
+use Laravel\Horizon\ReleaseReasons;
 
 class LogJobLifecycle
 {
@@ -23,14 +24,23 @@ class LogJobLifecycle
     public $logger;
 
     /**
+     * The release reasons of the current worker.
+     *
+     * @var \Laravel\Horizon\ReleaseReasons
+     */
+    public $reasons;
+
+    /**
      * Create a new listener instance.
      *
      * @param  \Laravel\Horizon\JobLogger  $logger
+     * @param  \Laravel\Horizon\ReleaseReasons  $reasons
      * @return void
      */
-    public function __construct(JobLogger $logger)
+    public function __construct(JobLogger $logger, ReleaseReasons $reasons)
     {
         $this->logger = $logger;
+        $this->reasons = $reasons;
     }
 
     /**
@@ -113,12 +123,14 @@ class LogJobLifecycle
      */
     public function released(JobReleased $event)
     {
+        $reason = $this->reasons->pull($event->payload->id());
+
         $delay = $this->secondsUntil($event->delay ?? 0);
 
         $this->logger->job(
-            'info', 'job.released', $event->payload, $event->connectionName, $event->queue,
-            "released back to [{$event->queue}] (delay={$delay}s)",
-            ['delay' => $delay]
+            $reason === 'exception' ? 'warning' : 'info', 'job.released', $event->payload, $event->connectionName, $event->queue,
+            "released back to [{$event->queue}] (reason={$reason}, delay={$delay}s)",
+            ['reason' => $reason, 'delay' => $delay]
         );
     }
 

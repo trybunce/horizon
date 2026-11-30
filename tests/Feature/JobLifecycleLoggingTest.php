@@ -65,7 +65,7 @@ class JobLifecycleLoggingTest extends IntegrationTest
         $this->assertSame("[job:{$id}] queued onto [default] (delayed 30s)", $this->records()[0]['message']);
     }
 
-    public function test_released_job_logs_its_delay_at_info()
+    public function test_released_job_logs_its_reason_and_delay_at_info()
     {
         $id = Queue::push(new Jobs\ReleasingJob);
         $this->work();
@@ -73,8 +73,20 @@ class JobLifecycleLoggingTest extends IntegrationTest
         $released = $this->recordFor('job.released');
 
         $this->assertSame('info', $released['level']);
-        $this->assertSame("[job:{$id}] released back to [default] (delay=10s)", $released['message']);
+        $this->assertSame("[job:{$id}] released back to [default] (reason=released, delay=10s)", $released['message']);
+        $this->assertSame('released', $released['context']['reason']);
         $this->assertSame(10, $released['context']['delay']);
+    }
+
+    public function test_job_released_after_an_exception_logs_a_warning()
+    {
+        $id = Queue::push(new Jobs\RetryingJob);
+        $this->work();
+
+        $released = $this->recordFor('job.released');
+
+        $this->assertSame('warning', $released['level']);
+        $this->assertSame("[job:{$id}] released back to [default] (reason=exception, delay=0s)", $released['message']);
     }
 
     public function test_failed_job_logs_the_exception_at_error()

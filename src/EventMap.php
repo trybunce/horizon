@@ -43,6 +43,7 @@ trait EventMap
 
         \Illuminate\Queue\Events\JobExceptionOccurred::class => [
             Listeners\ForgetJobTimer::class,
+            Listeners\RecordAttemptException::class,
         ],
 
         \Illuminate\Queue\Events\JobFailed::class => [
