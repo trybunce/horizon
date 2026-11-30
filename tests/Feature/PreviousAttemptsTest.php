@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Tests\IntegrationTest;
@@ -49,6 +50,20 @@ class PreviousAttemptsTest extends IntegrationTest
         $this->work();
 
         $this->assertSame([], $this->previousAttempts($id));
+    }
+
+    public function test_timeout_of_an_attempt_that_will_be_retried_is_recorded()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+        $job = Queue::connection('redis')->pop('default');
+
+        event(new JobTimedOut('redis', $job, 60));
+
+        $attempts = $this->previousAttempts($id);
+
+        $this->assertCount(1, $attempts);
+        $this->assertSame('timeout', $attempts[0]['type']);
+        $this->assertSame('Job timed out after 60s', $attempts[0]['message']);
     }
 
     protected function previousAttempts($id): array

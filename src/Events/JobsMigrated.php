@@ -28,6 +28,13 @@ class JobsMigrated
     public $payloads;
 
     /**
+     * The Redis key the jobs were moved from.
+     *
+     * @var string|null
+     */
+    public $from;
+
+    /**
      * Create a new event instance.
      *
      * @param  array  $payloads
@@ -62,6 +69,19 @@ class JobsMigrated
     public function queue($queue)
     {
         $this->queue = $queue;
+
+        return $this;
+    }
+
+    /**
+     * Set the Redis key the jobs were moved from.
+     *
+     * @param  string  $from
+     * @return $this
+     */
+    public function from($from)
+    {
+        $this->from = $from;
 
         return $this;
     }

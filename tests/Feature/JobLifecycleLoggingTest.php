@@ -3,8 +3,10 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Illuminate\Foundation\Application;
+use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\Jobs\RetryFailedJob;
 use Laravel\Horizon\Tests\IntegrationTest;
@@ -128,6 +130,55 @@ class JobLifecycleLoggingTest extends IntegrationTest
         $this->assertSame($id, $retried['context']['job_id']);
         $this->assertNotSame($id, $retried['context']['retry_id']);
         $this->assertSame("[job:{$id}] retried as [job:{$retried['context']['retry_id']}]", $retried['message']);
+    }
+
+    public function test_timed_out_job_that_will_be_retried_logs_a_warning()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+        $job = Queue::connection('redis')->pop('default');
+
+        event(new JobTimedOut('redis', $job, 60));
+
+        $timedOut = $this->recordFor('job.timed_out');
+
+        $this->assertSame('warning', $timedOut['level']);
+        $this->assertSame("[job:{$id}] timed out after 60s on [default] and will be retried", $timedOut['message']);
+        $this->assertSame(60, $timedOut['context']['timeout']);
+        $this->assertTrue($timedOut['context']['will_retry']);
+    }
+
+    public function test_timed_out_job_that_failed_says_so()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+        $job = Queue::connection('redis')->pop('default');
+        $job->markAsFailed();
+
+        event(new JobTimedOut('redis', $job, 60));
+
+        $timedOut = $this->recordFor('job.timed_out');
+
+        $this->assertSame("[job:{$id}] timed out after 60s on [default] and was marked as failed", $timedOut['message']);
+        $this->assertFalse($timedOut['context']['will_retry']);
+    }
+
+    public function test_expired_reservation_is_logged_instead_of_a_migration()
+    {
+        config(['queue.connections.redis.retry_after' => 90]);
+
+        $id = Queue::push(new Jobs\BasicJob);
+        $queue = Queue::connection('redis');
+        $job = $queue->pop('default');
+
+        Redis::connection()->zadd('queues:default:reserved', time() - 1, $job->getReservedJob());
+        $queue->migrateExpiredJobs('queues:default:reserved', 'queues:default');
+
+        $expired = $this->recordFor('job.reservation_expired');
+
+        $this->assertSame('warning', $expired['level']);
+        $this->assertSame("[job:{$id}] was still reserved when retry_after (90s) ran out and was put back on [default]", $expired['message']);
+        $this->assertSame(90, $expired['context']['retry_after']);
+        $this->assertSame(1, $expired['context']['attempt']);
+        $this->assertNull($this->recordFor('job.migrated'));
     }
 
     public function test_unknown_channel_falls_back_to_the_default_channel()

@@ -46,6 +46,11 @@ trait EventMap
             Listeners\RecordAttemptException::class,
         ],
 
+        \Illuminate\Queue\Events\JobTimedOut::class => [
+            Listeners\RecordAttemptException::class.'@timedOut',
+            Listeners\LogJobLifecycle::class.'@timedOut',
+        ],
+
         \Illuminate\Queue\Events\JobFailed::class => [
             Listeners\ForgetJobTimer::class,
             Listeners\MarshalFailedEvent::class,

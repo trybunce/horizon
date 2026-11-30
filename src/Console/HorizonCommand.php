@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Console;
 
 use Illuminate\Console\Command;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
+use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\ProvisioningPlan;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -57,6 +58,8 @@ class HorizonCommand extends Command
 
         $this->components->info('Horizon started successfully.');
 
+        $this->warnAboutTimeoutMismatches($environment);
+
         pcntl_async_signals(true);
 
         pcntl_signal(SIGINT, function () use ($master) {
@@ -68,5 +71,23 @@ class HorizonCommand extends Command
         });
 
         $master->monitor();
+    }
+
+    /**
+     * Warn about supervisors whose timeout is not below their connection's "retry_after" value.
+     *
+     * @param  string  $environment
+     * @return void
+     */
+    protected function warnAboutTimeoutMismatches($environment)
+    {
+        foreach (ProvisioningPlan::get(MasterSupervisor::name())->timeoutMismatches($environment) as $mismatch) {
+            $message = "Supervisor [{$mismatch['supervisor']}] has a timeout of {$mismatch['timeout']}s, which is not below "
+                ."the retry_after of {$mismatch['retry_after']}s on the [{$mismatch['connection']}] connection. Long jobs can run twice.";
+
+            $this->components->warn($message);
+
+            app(JobLogger::class)->log('warning', $message, ['event' => 'supervisor.timeout_exceeds_retry_after'] + $mismatch);
+        }
     }
 }

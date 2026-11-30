@@ -2,7 +2,10 @@
 
 namespace Laravel\Horizon\Listeners;
 
+use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Jobs\RedisJob;
 use Illuminate\Support\InteractsWithTime;
+use Illuminate\Support\Str;
 use Laravel\Horizon\Events\JobDeleted;
 use Laravel\Horizon\Events\JobFailed;
 use Laravel\Horizon\Events\JobPending;
@@ -10,6 +13,7 @@ use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\JobLogger;
+use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\ReleaseReasons;
 
 class LogJobLifecycle
@@ -157,11 +161,59 @@ class LogJobLifecycle
      */
     public function migrated(JobsMigrated $event)
     {
+        if (Str::endsWith((string) $event->from, ':reserved')) {
+            $this->reservationsExpired($event);
+
+            return;
+        }
+
         foreach ($event->payloads as $payload) {
             $this->logger->job(
                 'info', 'job.migrated', $payload, $event->connectionName, $event->queue,
                 "migrated to [{$event->queue}] and is ready to run"
             );
         }
+    }
+
+    /**
+     * Log reserved jobs that were put back because "retry_after" ran out.
+     *
+     * Either the worker died, or the job is still running and a second copy will now start.
+     *
+     * @param  \Laravel\Horizon\Events\JobsMigrated  $event
+     * @return void
+     */
+    protected function reservationsExpired(JobsMigrated $event)
+    {
+        $retryAfter = config("queue.connections.{$event->connectionName}.retry_after");
+
+        foreach ($event->payloads as $payload) {
+            $this->logger->job(
+                'warning', 'job.reservation_expired', $payload, $event->connectionName, $event->queue,
+                "was still reserved when retry_after ({$retryAfter}s) ran out and was put back on [{$event->queue}]",
+                ['reason' => 'reservation_expired', 'retry_after' => $retryAfter, 'attempt' => $payload->decoded['attempts'] ?? null]
+            );
+        }
+    }
+
+    /**
+     * Log a job that ran longer than its timeout.
+     *
+     * @param  \Illuminate\Queue\Events\JobTimedOut  $event
+     * @return void
+     */
+    public function timedOut(JobTimedOut $event)
+    {
+        if (! $event->job instanceof RedisJob) {
+            return;
+        }
+
+        $willRetry = ! $event->job->hasFailed();
+
+        $this->logger->job(
+            'warning', 'job.timed_out', new JobPayload($event->job->getReservedJob()), $event->connectionName, $event->job->getQueue(),
+            "timed out after {$event->timeout}s on [{$event->job->getQueue()}] and ".($willRetry ? 'will be retried' : 'was marked as failed'),
+            ['timeout' => $event->timeout, 'will_retry' => $willRetry]
+        );
     }
 }

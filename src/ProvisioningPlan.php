@@ -102,9 +102,7 @@ class ProvisioningPlan
      */
     public function deploy($environment)
     {
-        $supervisors = collect($this->parsed)->first(function ($_, $name) use ($environment) {
-            return Str::is($name, $environment);
-        });
+        $supervisors = $this->supervisorsFor($environment);
 
         if (empty($supervisors)) {
             return;
@@ -117,6 +115,43 @@ class ProvisioningPlan
         }
 
         event(new MasterSupervisorDeployed($this->master));
+    }
+
+    /**
+     * Get the supervisor options for the given environment.
+     *
+     * @param  string  $environment
+     * @return array
+     */
+    protected function supervisorsFor($environment)
+    {
+        return collect($this->parsed)->first(function ($_, $name) use ($environment) {
+            return Str::is($name, $environment);
+        }) ?? [];
+    }
+
+    /**
+     * Get the supervisors whose timeout is not below their connection's "retry_after" value.
+     *
+     * A job that runs longer than "retry_after" is handed to a second worker while it still runs.
+     *
+     * @param  string  $environment
+     * @return array
+     */
+    public function timeoutMismatches($environment)
+    {
+        return collect($this->supervisorsFor($environment))
+            ->map(fn ($options, $supervisor) => [
+                'supervisor' => $supervisor,
+                'connection' => $options->connection,
+                'timeout' => (int) $options->timeout,
+                'retry_after' => config("queue.connections.{$options->connection}.retry_after"),
+            ])
+            ->filter(fn ($supervisor) => $supervisor['timeout'] > 0
+                && is_numeric($supervisor['retry_after'])
+                && $supervisor['timeout'] >= $supervisor['retry_after'])
+            ->values()
+            ->all();
     }
 
     /**
