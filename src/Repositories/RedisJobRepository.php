@@ -14,6 +14,7 @@ use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\ListsJobsByState;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\LuaScripts;
+use Laravel\Horizon\MasterSupervisor;
 
 class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, ListsJobsByState
 {
@@ -34,7 +35,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     public $keys = [
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
-        'reserved_at', 'delay', 'available_at', 'delay_type',
+        'reserved_at', 'delay', 'available_at', 'delay_type', 'pid', 'host',
     ];
 
     /**
@@ -94,6 +95,13 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     public $delayedJobExpires;
 
     /**
+     * The number of minutes stopped jobs are refused when they are processed again.
+     *
+     * @var int
+     */
+    public $stoppedJobExpires;
+
+    /**
      * Create a new repository instance.
      *
      * @param  \Illuminate\Contracts\Redis\Factory  $redis
@@ -110,6 +118,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         $this->monitoredJobExpires = (int) config('horizon.trim.monitored', 10080);
         $this->reservedJobExpires = (int) config('horizon.trim.reserved', 10080);
         $this->delayedJobExpires = (int) config('horizon.trim.delayed', 10080);
+        $this->stoppedJobExpires = (int) config('horizon.cancel_expires', 60);
     }
 
     /**
@@ -624,6 +633,8 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
                     'payload' => $payload->value,
                     'updated_at' => $time,
                     'reserved_at' => $time,
+                    'pid' => getmypid(),
+                    'host' => MasterSupervisor::basename(),
                 ]
             );
 
@@ -1107,6 +1118,28 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
 
             $pipe->del($id);
         });
+    }
+
+    /**
+     * Remember that the given job was stopped, so it is failed if it is processed again.
+     *
+     * @param  string  $id
+     * @return void
+     */
+    public function markAsStopped($id)
+    {
+        $this->connection()->setex('stopped_job:'.$id, max(1, $this->stoppedJobExpires) * 60, 1);
+    }
+
+    /**
+     * Determine if the given job was stopped.
+     *
+     * @param  string  $id
+     * @return bool
+     */
+    public function wasStopped($id)
+    {
+        return (bool) $this->connection()->exists('stopped_job:'.$id);
     }
 
     /**

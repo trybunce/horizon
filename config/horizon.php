@@ -128,6 +128,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Stopped Job Expiration
+    |--------------------------------------------------------------------------
+    |
+    | When a running job is stopped from the dashboard, its worker is killed
+    | and Redis later moves the job back onto its queue. Horizon remembers
+    | stopped jobs for this many minutes so that copy fails at once. Keep
+    | this above the connection's "retry_after" and longest job timeout.
+    |
+    */
+
+    'cancel_expires' => 60,
+
+    /*
+    |--------------------------------------------------------------------------
     | Silenced Jobs
     |--------------------------------------------------------------------------
     |
