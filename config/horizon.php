@@ -330,6 +330,11 @@ return [
     | "waits" above by pool key when no override applies, and while it
     | covers a pool, LongWaitDetected notifications stand down for it.
     |
+    | worker_crash_loop and memory_restarts need insights; stranded_lock and
+    | limiter_drop need lock insights. limiter_drop "groups" are keyed by
+    | limiter (optionally with its kind, e.g. "rate_limiter:uploads") or
+    | by job class; "circuit_open" counts jobs an open throttle held back.
+    |
     | horizon_down only runs from "php artisan horizon:check", which you
     | should schedule every minute; it exits non-zero while any check is
     | unhappy, so it may also serve as a health probe.
@@ -372,6 +377,12 @@ return [
             'supervisor_out_of_memory' => ['enabled' => true],
             'master_out_of_memory' => ['enabled' => true],
             'process_launch_failed' => ['enabled' => true],
+            'worker_crash_loop' => ['enabled' => true, 'threshold' => 5, 'window' => 300],
+            'memory_restarts' => ['enabled' => true, 'threshold' => 10, 'window' => 900],
+            'job_timeout' => ['enabled' => true, 'threshold' => 5, 'window' => 600, 'jobs' => []],
+            'reservation_expired' => ['enabled' => true],
+            'stranded_lock' => ['enabled' => true, 'threshold' => 300],
+            'limiter_drop' => ['enabled' => true, 'threshold' => 10, 'window' => 3600, 'circuit_open' => 0, 'groups' => []],
         ],
     ],
 

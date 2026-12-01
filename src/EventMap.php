@@ -43,6 +43,7 @@ trait EventMap
         Events\JobsMigrated::class => [
             Listeners\MarkJobsAsMigrated::class,
             Listeners\LogJobLifecycle::class.'@migrated',
+            Listeners\RecordAlertEvent::class.'@reservationsExpired',
         ],
 
         \Illuminate\Queue\Events\JobProcessing::class => [

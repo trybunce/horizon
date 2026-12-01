@@ -2,7 +2,11 @@
 
 namespace Laravel\Horizon\Listeners;
 
+use Illuminate\Support\Str;
 use Laravel\Horizon\Alerts\AlertEvents;
+use Laravel\Horizon\Alerts\AlertManager;
+use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\Events\MasterSupervisorOutOfMemory;
 use Laravel\Horizon\Events\SupervisorOutOfMemory;
 use Laravel\Horizon\Events\UnableToLaunchProcess;
@@ -74,6 +78,39 @@ class RecordAlertEvent
             'connection' => $options->connection,
             'queue' => $options->queue,
         ]));
+    }
+
+    /**
+     * Record reserved jobs that were put back on their queue because "retry_after" ran out.
+     *
+     * Jobs stopped from the dashboard are put back the same way, so they are left out.
+     *
+     * @param  \Laravel\Horizon\Events\JobsMigrated  $event
+     * @return void
+     */
+    public function reservationsExpired(JobsMigrated $event)
+    {
+        if (! AlertManager::enabled() || ! Str::endsWith((string) $event->from, ':reserved')) {
+            return;
+        }
+
+        $jobs = app(JobRepository::class);
+
+        foreach ($event->payloads as $payload) {
+            if (method_exists($jobs, 'wasStopped') && $jobs->wasStopped($payload->id())) {
+                continue;
+            }
+
+            $timeout = $payload->decoded['timeout'] ?? null;
+
+            rescue(fn () => $this->events->record('reservation_expired', [
+                'connection' => $event->connectionName,
+                'queue' => $event->queue,
+                'job' => $payload->displayName(),
+                'job_id' => $payload->id(),
+                'timeout' => is_numeric($timeout) ? (int) $timeout : null,
+            ]));
+        }
     }
 
     /**

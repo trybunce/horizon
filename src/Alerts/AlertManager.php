@@ -28,6 +28,12 @@ class AlertManager
         Checks\SupervisorOutOfMemory::class,
         Checks\MasterOutOfMemory::class,
         Checks\ProcessLaunchFailed::class,
+        Checks\WorkerCrashLoop::class,
+        Checks\MemoryRestarts::class,
+        Checks\JobTimeout::class,
+        Checks\ReservationExpired::class,
+        Checks\StrandedLock::class,
+        Checks\LimiterDrop::class,
     ];
 
     /**
