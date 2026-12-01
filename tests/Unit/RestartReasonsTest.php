@@ -11,7 +11,9 @@ class RestartReasonsTest extends TestCase
 {
     protected function tearDown(): void
     {
-        Worker::$memoryExceededExitCode = null;
+        if (property_exists(Worker::class, 'memoryExceededExitCode')) {
+            Worker::$memoryExceededExitCode = null;
+        }
 
         if (property_exists(Worker::class, 'timedOutExitCode')) {
             Worker::$timedOutExitCode = null;
@@ -69,6 +71,10 @@ class RestartReasonsTest extends TestCase
 
     public function test_custom_exit_codes_are_recognized()
     {
+        if (! property_exists(Worker::class, 'memoryExceededExitCode')) {
+            $this->markTestSkipped('Laravel does not have a custom memory exit code.');
+        }
+
         Worker::$memoryExceededExitCode = 42;
 
         $this->assertSame('memory', RestartReasons::classify(42));
