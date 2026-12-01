@@ -90,6 +90,17 @@ export default [
     },
 
     {
+        path: '/queues/:queue',
+        redirect: to => ({ name: 'queue-jobs', params: { queue: to.params.queue, type: 'pending' } }),
+    },
+
+    {
+        path: '/queues/:queue/:type',
+        name: 'queue-jobs',
+        component: recentJobs,
+    },
+
+    {
         path: '/failed',
         children: [
             {

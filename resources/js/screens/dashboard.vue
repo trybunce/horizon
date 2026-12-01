@@ -102,6 +102,16 @@
 
 
             /**
+             * Get the route of the failed jobs for the given workload queue.
+             */
+            failedJobsRoute(queue) {
+                return queue.split_queues
+                    ? { name: 'failed-jobs' }
+                    : { name: 'queue-jobs', params: { queue: queue.name, type: 'failed' } };
+            },
+
+
+            /**
              *  Count processes for the given supervisor.
              */
             countProcesses(processes) {
@@ -260,7 +270,7 @@
                 <thead>
                 <tr>
                     <th>Queue</th>
-                    <th class="text-end" style="width: 120px;">Jobs</th>
+                    <th class="text-end" style="width: 220px;">Pending / Delayed / Failed</th>
                     <th class="text-end" style="width: 120px;">Processes</th>
                     <th class="text-end" style="width: 180px;">Wait</th>
                 </tr>
@@ -270,9 +280,14 @@
                     <template v-for="queue in workload">
                         <tr>
                             <td :class="{ 'fw-bold': queue.split_queues }">
-                                <span>{{ queue.name.replace(/,/g, ', ') }}</span>
+                                <span v-if="queue.split_queues">{{ queue.name.replace(/,/g, ', ') }}</span>
+                                <router-link v-else :to="{ name: 'queue-jobs', params: { queue: queue.name, type: 'pending' }}">{{ queue.name }}</router-link>
                             </td>
-                            <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">{{ queue.length ? queue.length.toLocaleString() : 0 }}</td>
+                            <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">
+                                {{ queue.length ? queue.length.toLocaleString() : 0 }}
+                                / {{ queue.delayed ? queue.delayed.toLocaleString() : 0 }}
+                                / <router-link v-if="queue.failed > 0" class="text-danger" :to="failedJobsRoute(queue)">{{ queue.failed.toLocaleString() }}</router-link><span v-else>{{ queue.failed === 0 ? 0 : '-' }}</span>
+                            </td>
                             <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">{{ queue.processes ? queue.processes.toLocaleString() : 0 }}</td>
                             <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">{{ humanTime(queue.wait) }}</td>
                         </tr>
@@ -283,9 +298,13 @@
                                     <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd" />
                                 </svg>
 
-                                <span>{{ split_queue.name.replace(/,/g, ', ') }}</span>
+                                <router-link :to="{ name: 'queue-jobs', params: { queue: split_queue.name, type: 'pending' }}">{{ split_queue.name }}</router-link>
                             </td>
-                            <td class="text-end text-muted">{{ split_queue.length ? split_queue.length.toLocaleString() : 0 }}</td>
+                            <td class="text-end text-muted">
+                                {{ split_queue.length ? split_queue.length.toLocaleString() : 0 }}
+                                / {{ split_queue.delayed ? split_queue.delayed.toLocaleString() : 0 }}
+                                / <router-link v-if="split_queue.failed > 0" class="text-danger" :to="failedJobsRoute(split_queue)">{{ split_queue.failed.toLocaleString() }}</router-link><span v-else>{{ split_queue.failed === 0 ? 0 : '-' }}</span>
+                            </td>
                             <td class="text-end text-muted">-</td>
                             <td class="text-end text-muted">{{ humanTime(split_queue.wait) }}</td>
                         </tr>

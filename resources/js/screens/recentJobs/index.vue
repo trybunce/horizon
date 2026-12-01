@@ -12,8 +12,14 @@
                 hasNewEntries: false,
                 page: 1,
                 perPage: 50,
-                totalPages: 1,
-                jobs: []
+                total: null,
+                cursors: [-1],
+                jobs: [],
+                nameSearchPhrase: '',
+                searchTimeout: null,
+                lastRequest: 0,
+                now: Date.now() / 1000,
+                clock: null,
             };
         },
 
@@ -33,6 +39,73 @@
             this.updatePageTitle();
 
             this.loadJobs();
+
+            this.clock = setInterval(() => {
+                this.now = Date.now() / 1000;
+            }, 1000);
+        },
+
+
+        /**
+         * Clean up the component.
+         */
+        beforeUnmount() {
+            clearInterval(this.clock);
+
+            clearTimeout(this.searchTimeout);
+        },
+
+
+        computed: {
+            /**
+             * The type of jobs being listed.
+             */
+            type() {
+                return this.$route.params.type;
+            },
+
+
+            /**
+             * The queue the jobs are scoped to, if any.
+             */
+            queue() {
+                return this.$route.params.queue;
+            },
+
+
+            /**
+             * The job state tabs.
+             */
+            tabs() {
+                return [
+                    { type: 'reserved', label: 'In Progress' },
+                    { type: 'pending', label: 'Pending' },
+                    { type: 'scheduled', label: 'Scheduled' },
+                    { type: 'retries', label: 'Retries' },
+                    { type: 'completed', label: 'Completed' },
+                    { type: 'failed', label: 'Failed' },
+                ];
+            },
+
+
+            /**
+             * The label of the current tab.
+             */
+            label() {
+                const tab = this.tabs.find(tab => tab.type === this.type);
+
+                return tab ? tab.label : this.upperFirst(this.type || '');
+            },
+
+
+            /**
+             * Determine if there is a page after the current one.
+             */
+            hasNextPage() {
+                return this.total === null || this.total === undefined
+                    ? this.jobs.length >= this.perPage
+                    : this.page < Math.ceil(this.total / this.perPage);
+            },
         },
 
 
@@ -43,9 +116,19 @@
             '$route'() {
                 this.updatePageTitle();
 
-                this.page = 1;
+                this.resetPagination();
 
                 this.loadJobs();
+            },
+
+            nameSearchPhrase() {
+                clearTimeout(this.searchTimeout);
+
+                this.searchTimeout = setTimeout(() => {
+                    this.resetPagination();
+
+                    this.loadJobs();
+                }, 500);
             },
 
             '$root.autoLoadsNewEntries'(autoLoadsNewEntries) {
@@ -58,25 +141,85 @@
 
         methods: {
             /**
-             * Load the jobs of the given tag.
+             * Load the jobs of the current type.
              */
             loadJobs(starting = -1, refreshing = false) {
                 if (!refreshing) {
                     this.ready = false;
                 }
 
-                this.$http.get(Horizon.basePath + '/api/jobs/' + this.$route.params.type + '?starting_at=' + starting + '&limit=' + this.perPage)
+                const request = ++this.lastRequest;
+
+                this.$http.get(Horizon.basePath + this.endpoint(), { params: this.queryParameters(starting) })
                     .then(response => {
+                        if (request !== this.lastRequest) {
+                            return;
+                        }
+
                         if (!this.$root.autoLoadsNewEntries && refreshing && this.jobs.length && response.data.jobs[0]?.id !== this.jobs[0]?.id) {
                             this.hasNewEntries = true;
                         } else {
                             this.jobs = response.data.jobs;
 
-                            this.totalPages = Math.ceil(response.data.total / this.perPage);
+                            this.total = response.data.total;
                         }
 
                         this.ready = true;
                     });
+            },
+
+
+            /**
+             * Get the API endpoint for the current type.
+             */
+            endpoint() {
+                if (this.type === 'reserved') {
+                    return '/api/jobs/reserved';
+                }
+
+                if (this.type === 'scheduled' || this.type === 'retries') {
+                    return '/api/jobs/delayed';
+                }
+
+                if (this.type === 'pending' && this.queue) {
+                    return '/api/jobs/queues/' + encodeURIComponent(this.queue);
+                }
+
+                return '/api/jobs/' + this.type;
+            },
+
+
+            /**
+             * Get the query parameters for the current type, queue and search.
+             */
+            queryParameters(starting) {
+                const params = { starting_at: starting };
+
+                if (this.type === 'scheduled' || this.type === 'retries') {
+                    params.filter = this.type === 'scheduled' ? 'scheduled' : 'retry';
+                }
+
+                if (this.queue && this.type !== 'pending') {
+                    params.queue = this.queue;
+                }
+
+                if (this.nameSearchPhrase) {
+                    params.name = this.nameSearchPhrase;
+                }
+
+                return params;
+            },
+
+
+            /**
+             * Get the route of the given tab.
+             */
+            tabRoute(type) {
+                if (this.queue) {
+                    return { name: 'queue-jobs', params: { queue: this.queue, type } };
+                }
+
+                return type === 'failed' ? { name: 'failed-jobs' } : { name: 'jobs', params: { type } };
             },
 
 
@@ -105,11 +248,9 @@
              * Load the jobs for the previous page.
              */
             previous() {
-                this.loadJobs(
-                    (this.page - 2) * this.perPage - 1
-                );
-
                 this.page -= 1;
+
+                this.loadJobs(this.cursors[this.page - 1]);
 
                 this.hasNewEntries = false;
             },
@@ -119,11 +260,23 @@
              * Load the jobs for the next page.
              */
             next() {
-                this.loadJobs(
-                    this.page * this.perPage - 1
-                );
+                this.cursors[this.page] = this.jobs[this.jobs.length - 1].index;
 
                 this.page += 1;
+
+                this.loadJobs(this.cursors[this.page - 1]);
+
+                this.hasNewEntries = false;
+            },
+
+
+            /**
+             * Go back to the first page.
+             */
+            resetPagination() {
+                this.page = 1;
+
+                this.cursors = [-1];
 
                 this.hasNewEntries = false;
             },
@@ -133,13 +286,7 @@
              * Update the page title.
              */
             updatePageTitle() {
-                document.title = this.$route.params.type == 'pending'
-                    ? 'Horizon - Pending Jobs'
-                    : (
-                        this.$route.params.type == 'silenced'
-                            ? 'Horizon - Silenced Jobs'
-                            : 'Horizon - Completed Jobs'
-                    );
+                document.title = 'Horizon - ' + this.label + ' Jobs' + (this.queue ? ' (' + this.queue + ')' : '');
             }
         }
     }
@@ -151,10 +298,28 @@
 
         <div class="card overflow-hidden">
             <div class="card-header d-flex align-items-center justify-content-between">
-                <h2 class="h6 m-0" v-if="$route.params.type == 'pending'">Pending Jobs</h2>
-                <h2 class="h6 m-0" v-if="$route.params.type == 'completed'">Completed Jobs</h2>
-                <h2 class="h6 m-0" v-if="$route.params.type == 'silenced'">Silenced Jobs</h2>
+                <h2 class="h6 m-0" v-if="queue">Queue: {{ queue }}</h2>
+                <h2 class="h6 m-0" v-else-if="type == 'silenced'">Silenced Jobs</h2>
+                <h2 class="h6 m-0" v-else>Jobs</h2>
+
+                <div class="form-control-with-icon">
+                    <div class="icon-wrapper">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
+                            <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+                        </svg>
+                    </div>
+
+                    <input type="text" class="form-control w-100" v-model="nameSearchPhrase" placeholder="Search Job Name">
+                </div>
             </div>
+
+            <ul class="nav nav-pills card-bg-secondary">
+                <li class="nav-item" v-for="tab in tabs" :key="tab.type">
+                    <router-link class="nav-link text-decoration-none" active-class="active" :to="tabRoute(tab.type)">
+                        {{ tab.label }}
+                    </router-link>
+                </li>
+            </ul>
 
             <div v-if="!ready"
                  class="d-flex align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
@@ -168,9 +333,13 @@
 
             <div v-if="ready && jobs.length == 0"
                  class="d-flex flex-column align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
-                <span v-if="$route.params.type == 'pending'">There aren't any pending jobs.</span>
-                <span v-else-if="$route.params.type == 'completed'">There aren't any completed jobs.</span>
-                <span v-else-if="$route.params.type == 'silenced'">There aren't any silenced jobs.</span>
+                <span v-if="type == 'reserved'">There aren't any jobs in progress.</span>
+                <span v-else-if="type == 'pending'">There aren't any pending jobs.</span>
+                <span v-else-if="type == 'scheduled'">There aren't any scheduled jobs.</span>
+                <span v-else-if="type == 'retries'">There aren't any jobs waiting to be retried.</span>
+                <span v-else-if="type == 'completed'">There aren't any completed jobs.</span>
+                <span v-else-if="type == 'silenced'">There aren't any silenced jobs.</span>
+                <span v-else-if="type == 'failed'">There aren't any failed jobs.</span>
                 <span v-else>There aren't any jobs.</span>
             </div>
 
@@ -178,10 +347,15 @@
                 <thead>
                     <tr>
                         <th>Job</th>
-                        <th v-if="$route.params.type=='pending'" class="text-end">Queued</th>
-                        <th v-if="$route.params.type=='completed' || $route.params.type=='silenced'">Queued</th>
-                        <th v-if="$route.params.type=='completed' || $route.params.type=='silenced'">Completed</th>
-                        <th v-if="$route.params.type=='completed' || $route.params.type=='silenced'" class="text-end">Runtime</th>
+                        <th v-if="type=='reserved'">Started</th>
+                        <th v-if="type=='reserved'" class="text-end">Running</th>
+                        <th v-if="type=='pending'" class="text-end">Queued</th>
+                        <th v-if="type=='scheduled' || type=='retries'">Queued</th>
+                        <th v-if="type=='scheduled' || type=='retries'" class="text-end">Available</th>
+                        <th v-if="type=='completed' || type=='silenced'">Queued</th>
+                        <th v-if="type=='completed' || type=='silenced'">Completed</th>
+                        <th v-if="type=='completed' || type=='silenced'" class="text-end">Runtime</th>
+                        <th v-if="type=='failed'" class="text-end">Failed</th>
                     </tr>
                 </thead>
 
@@ -194,14 +368,14 @@
                         </td>
                     </tr>
 
-                    <component v-for="job in jobs" :key="job.id" :job="job" is="job-row">
+                    <component v-for="job in jobs" :key="job.id" :job="job" :now="now" is="job-row">
                     </component>
                 </tbody>
             </table>
 
             <div v-if="ready && jobs.length" class="p-3 d-flex justify-content-between border-top">
                 <button @click="previous" class="btn btn-secondary btn-sm" :disabled="page==1">Previous</button>
-                <button @click="next" class="btn btn-secondary btn-sm" :disabled="page>=totalPages">Next</button>
+                <button @click="next" class="btn btn-secondary btn-sm" :disabled="!hasNextPage">Next</button>
             </div>
         </div>
     </div>
