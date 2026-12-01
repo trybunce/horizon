@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Alerts;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Horizon\Contracts\AlertNotification;
+use Laravel\Horizon\Exceptions\AlertDeliveryFailed;
 use Laravel\Horizon\Horizon;
 use Throwable;
 
@@ -65,8 +66,8 @@ class AlertNotifier
      * Send the given alert down the channels of its severity, one channel at a time.
      *
      * A channel that fails does not keep the others from getting the alert. Failures are
-     * reported to the exception handler and named by their exception class only, as
-     * their messages may hold the webhook URL or other secrets.
+     * reported and named by their channel and exception class only, as their messages
+     * may hold the webhook URL, tokens or the body of a response.
      *
      * @param  \Laravel\Horizon\Alerts\Alert  $alert
      * @param  string  $state
@@ -93,7 +94,7 @@ class AlertNotifier
 
                 $sent[] = $channel;
             } catch (Throwable $e) {
-                report($e);
+                report(new AlertDeliveryFailed($channel, get_class($e)));
 
                 $failed[$channel] = class_basename($e);
             }

@@ -2,14 +2,17 @@
 
 namespace Laravel\Horizon\Tests\Feature\Alerts;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Horizon\Alerts\Alert;
 use Laravel\Horizon\Alerts\AlertNotifier;
 use Laravel\Horizon\Alerts\WebhookChannel;
 use Laravel\Horizon\Contracts\AlertNotification as AlertNotificationContract;
+use Laravel\Horizon\Exceptions\AlertDeliveryFailed;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\Notifications\AlertNotification;
 
@@ -158,6 +161,27 @@ class AlertNotificationTest extends AlertTestCase
             ['sent' => ['mail'], 'failed' => ['webhook' => 'RequestException']],
             app(AlertNotifier::class)->send($this->alert(), 'firing')
         );
+    }
+
+    public function test_a_failed_channel_is_reported_without_its_url_message_or_previous_exception()
+    {
+        Exceptions::fake();
+        Http::fake(['*' => Http::failedConnection()]);
+
+        config(['horizon.alerts.channels.webhook' => 'https://example.com/hooks/secret-token']);
+
+        $result = app(AlertNotifier::class)->send($this->alert(), 'firing');
+
+        $this->assertSame(['webhook' => 'ConnectionException'], $result['failed']);
+
+        Exceptions::assertNotReported(ConnectionException::class);
+        Exceptions::assertReported(function (AlertDeliveryFailed $e) {
+            return $e->channel === 'webhook'
+                && $e->exceptionClass === ConnectionException::class
+                && ! str_contains($e->getMessage(), 'secret-token')
+                && ! str_contains($e->getMessage(), 'example.com')
+                && is_null($e->getPrevious());
+        });
     }
 
     public function test_the_subject_says_whether_the_alert_fires_still_fires_or_resolved()
