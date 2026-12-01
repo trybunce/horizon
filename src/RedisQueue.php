@@ -38,6 +38,21 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Get the number of delayed jobs waiting to become available on the queue.
+     *
+     * @param  string|null  $queue
+     * @return int
+     */
+    public function delayedCount($queue = null)
+    {
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        return $this->getConnection()->zcard($key.':delayed');
+    }
+
+    /**
      * Get a range of the job payloads that are ready to process, in the order they will be processed.
      *
      * @param  string|null  $queue

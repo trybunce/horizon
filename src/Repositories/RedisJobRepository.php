@@ -7,12 +7,15 @@ use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Laravel\Horizon\Contracts\CountsFailedJobsByQueue;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\ListsJobsByState;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\LuaScripts;
 
-class RedisJobRepository implements JobRepository, ListsJobsByState
+class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, ListsJobsByState
 {
     use UsesClusterAwarePipeline;
 
@@ -258,11 +261,12 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
      * Get a chunk of reserved jobs, longest running first.
      *
      * @param  string|int|null  $afterIndex
+     * @param  array  $filters
      * @return \Illuminate\Support\Collection
      */
-    public function getReserved($afterIndex = null)
+    public function getReserved($afterIndex = null, array $filters = [])
     {
-        return $this->getMatchingJobs('reserved_jobs', [], $afterIndex);
+        return $this->getFiltered('reserved', $afterIndex, $filters);
     }
 
     /**
@@ -270,13 +274,16 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
      *
      * @param  string|null  $type  "scheduled", "retry" or null for both
      * @param  string|int|null  $afterIndex
+     * @param  array  $filters
      * @return \Illuminate\Support\Collection
      */
-    public function getDelayed($type = null, $afterIndex = null)
+    public function getDelayed($type = null, $afterIndex = null, array $filters = [])
     {
-        $filters = in_array($type, ['scheduled', 'retry'], true) ? ['delay_type' => $type] : [];
+        if (in_array($type, ['scheduled', 'retry'], true)) {
+            $filters['delay_type'] = $type;
+        }
 
-        return $this->getMatchingJobs('delayed_jobs', $filters, $afterIndex);
+        return $this->getFiltered('delayed', $afterIndex, $filters);
     }
 
     /**
@@ -285,9 +292,10 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
      * @param  string  $connection
      * @param  string  $queue
      * @param  string|int|null  $afterIndex
+     * @param  array  $filters
      * @return \Illuminate\Support\Collection
      */
-    public function getPendingForQueue($connection, $queue, $afterIndex = null)
+    public function getPendingForQueue($connection, $queue, $afterIndex = null, array $filters = [])
     {
         $queues = app(QueueFactory::class)->connection($connection);
 
@@ -296,7 +304,26 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
                 fn ($payload) => $this->jobFromPayload($connection, $queue, $payload),
                 $queues->readyPayloads($queue, $start, $stop)
             );
-        }, [], $afterIndex);
+        }, $filters, $afterIndex);
+    }
+
+    /**
+     * Get a chunk of the jobs of the given type that match the given filters.
+     *
+     * @param  string  $type  "reserved", "delayed", "pending", "completed", "silenced" or "failed"
+     * @param  string|int|null  $afterIndex
+     * @param  array  $filters  "name", "queue" and / or "delay_type"
+     * @return \Illuminate\Support\Collection
+     *
+     * @throws \InvalidArgumentException
+     */
+    public function getFiltered($type, $afterIndex = null, array $filters = [])
+    {
+        if (! in_array($type, ['reserved', 'delayed', 'pending', 'completed', 'silenced', 'failed'], true)) {
+            throw new InvalidArgumentException("Unable to filter jobs of type [{$type}].");
+        }
+
+        return $this->getMatchingJobs($type.'_jobs', $filters, $afterIndex);
     }
 
     /**
@@ -317,6 +344,22 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
     public function countDelayed()
     {
         return $this->connection()->zcard('delayed_jobs');
+    }
+
+    /**
+     * Get the number of failed jobs for the given connection and queue.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @return int
+     */
+    public function countFailedForQueue($connection, $queue)
+    {
+        return $this->connection()->zcount(
+            $this->failedQueueKey($connection, $queue),
+            '-inf',
+            CarbonImmutable::now()->subMinutes($this->failedJobExpires)->getTimestamp() * -1
+        );
     }
 
     /**
@@ -392,6 +435,14 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
      */
     protected function matchesFilters($job, array $filters)
     {
+        if (isset($filters['queue']) && $job->queue !== $filters['queue']) {
+            return false;
+        }
+
+        if (isset($filters['name']) && ! Str::contains((string) $job->name, $filters['name'], true)) {
+            return false;
+        }
+
         if (isset($filters['delay_type']) && $job->delay_type !== $filters['delay_type']) {
             return false;
         }
@@ -889,6 +940,7 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
             $this->removeJobReference($pipe, 'silenced_jobs', $payload);
             $this->removeJobReference($pipe, 'reserved_jobs', $payload);
             $this->removeJobReference($pipe, 'delayed_jobs', $payload);
+            $this->storeFailedQueueReference($pipe, $connection, $queue, $payload);
 
             $pipe->hmset(
                 $payload->id(), [
@@ -936,6 +988,40 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
     protected function removeJobReference($pipe, $key, JobPayload $payload)
     {
         $pipe->zrem($key, $payload->id());
+    }
+
+    /**
+     * Store the failed job reference for the job's queue and trim the queue's expired references.
+     *
+     * @param  mixed  $pipe
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  \Laravel\Horizon\JobPayload  $payload
+     * @return void
+     */
+    protected function storeFailedQueueReference($pipe, $connection, $queue, JobPayload $payload)
+    {
+        $key = $this->failedQueueKey($connection, $queue);
+
+        $this->storeJobReference($pipe, $key, $payload);
+
+        $pipe->zremrangebyscore(
+            $key, CarbonImmutable::now()->subMinutes($this->failedJobExpires)->getTimestamp() * -1, '+inf'
+        );
+
+        $pipe->expireat($key, CarbonImmutable::now()->addMinutes($this->failedJobExpires)->getTimestamp());
+    }
+
+    /**
+     * Get the key of the failed job references for the given connection and queue.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @return string
+     */
+    protected function failedQueueKey($connection, $queue)
+    {
+        return 'failed_jobs:'.$connection.':'.$queue;
     }
 
     /**
@@ -993,9 +1079,17 @@ class RedisJobRepository implements JobRepository, ListsJobsByState
      */
     public function deleteFailed($id)
     {
-        return $this->connection()->zrem('failed_jobs', $id) != 1
-            ? 0
-            : $this->connection()->del($id);
+        [$connection, $queue] = array_values($this->connection()->hmget($id, ['connection', 'queue']));
+
+        if ($this->connection()->zrem('failed_jobs', $id) != 1) {
+            return 0;
+        }
+
+        if ($queue) {
+            $this->connection()->zrem($this->failedQueueKey($connection, $queue), $id);
+        }
+
+        return $this->connection()->del($id);
     }
 
     /**
