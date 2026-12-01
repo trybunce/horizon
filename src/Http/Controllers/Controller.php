@@ -19,6 +19,34 @@ class Controller extends BaseController
     }
 
     /**
+     * Decode the given raw job payload for the dashboard, without the job's unique lock details.
+     *
+     * The unique lock owner can release the lock, and its key and unique ID often hold personal data.
+     *
+     * @param  string|null  $payload
+     * @return mixed
+     */
+    protected function decodePayload($payload)
+    {
+        $decoded = json_decode((string) $payload);
+
+        if (! is_object($decoded)) {
+            return $decoded;
+        }
+
+        unset($decoded->uniqueLock);
+
+        if (isset($decoded->{'illuminate:log:context'}->hidden) && is_object($decoded->{'illuminate:log:context'}->hidden)) {
+            unset(
+                $decoded->{'illuminate:log:context'}->hidden->laravel_unique_job_key,
+                $decoded->{'illuminate:log:context'}->hidden->laravel_unique_job_lock_owner
+            );
+        }
+
+        return $decoded;
+    }
+
+    /**
      * Get the validated job list filters from the request.
      *
      * @param  \Illuminate\Http\Request  $request

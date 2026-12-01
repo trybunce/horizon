@@ -4,6 +4,8 @@ namespace Laravel\Horizon\Locks;
 
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Encryption\Encrypter;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Events\CallQueuedListener;
@@ -93,8 +95,60 @@ class UniqueLockDetails
             'store' => $this->storeName($job),
             'for' => (int) $this->uniqueFor($job),
             'until_processing' => $this->shouldBeUniqueUntilProcessing($job),
+            'encrypted' => $job instanceof ShouldBeEncrypted || (isset($job->shouldBeEncrypted) && $job->shouldBeEncrypted),
             'at' => Carbon::now()->getTimestamp(),
         ];
+    }
+
+    /**
+     * Prepare the given lock for the job payload, encrypting it when the job is encrypted.
+     *
+     * The unique ID and the lock key often hold personal data, so encrypted jobs never store them in plain text.
+     *
+     * @param  array  $lock
+     * @return array|string|null
+     */
+    public function seal(array $lock)
+    {
+        if (! $lock['encrypted']) {
+            return $lock;
+        }
+
+        try {
+            return $this->container->make(Encrypter::class)->encryptString(json_encode($lock));
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Get the unique lock recorded on the given decoded payload at dispatch, decrypting it if needed.
+     *
+     * @param  array  $payload
+     * @return array|null
+     *
+     * @throws \Illuminate\Contracts\Encryption\DecryptException
+     */
+    public function fromPayload(array $payload)
+    {
+        $lock = $payload['uniqueLock'] ?? null;
+
+        if (is_string($lock)) {
+            $lock = json_decode($this->container->make(Encrypter::class)->decryptString($lock), true);
+        }
+
+        return is_array($lock) && is_string($lock['key'] ?? null) ? $lock : null;
+    }
+
+    /**
+     * Get the unique ID of the given lock as it may be shown, hiding the ID of encrypted jobs.
+     *
+     * @param  array  $lock
+     * @return string|null
+     */
+    public static function displayId(array $lock)
+    {
+        return ($lock['encrypted'] ?? false) ? '[encrypted]' : ($lock['id'] ?? null);
     }
 
     /**

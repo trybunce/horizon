@@ -206,8 +206,12 @@ class RedisQueue extends BaseQueue
      */
     protected function recordLocks($job, array $payload, $queue)
     {
-        if ($lock = $this->container->make(UniqueLockDetails::class)->forDispatch($job)) {
-            $payload['uniqueLock'] = $lock;
+        $details = $this->container->make(UniqueLockDetails::class);
+
+        if ($lock = $details->forDispatch($job)) {
+            if (! is_null($record = $details->seal($lock))) {
+                $payload['uniqueLock'] = $record;
+            }
 
             // Until the job is seen on the queue, the lock is not linked to it...
             $this->container->make(LockIndex::class)->putUnique(

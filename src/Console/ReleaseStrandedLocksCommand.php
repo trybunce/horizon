@@ -41,8 +41,8 @@ class ReleaseStrandedLocksCommand extends Command
         $result = $releaser->releaseStranded($this->option('dry-run'), 'command');
 
         if ($result['locks']) {
-            $this->table(['Kind', 'Lock', 'Job', 'State'], collect($result['locks'])->map(fn ($lock) => [
-                $lock['kind'], $lock['key'], $lock['job'] ?? '', $lock['state'],
+            $this->table(['Kind', 'Lock Hash', 'Job', 'State'], collect($result['locks'])->map(fn ($lock) => [
+                $lock['kind'], $lock['lock_hash'], $lock['job'] ?? '', $lock['state'],
             ]));
         }
 

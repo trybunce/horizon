@@ -35,8 +35,7 @@ class StrandedUniqueLockTest extends IntegrationTest
         $record = $this->recordFor('unique_lock.released_after_failure');
 
         $this->assertSame('info', $record['level']);
-        $this->assertSame($this->key('a'), $record['context']['lock']);
-        $this->assertSame('a', $record['context']['unique_id']);
+        $this->assertSame(substr(hash('sha256', $this->key('a')), 0, 12), $record['context']['lock_hash']);
         $this->assertNull($this->recordFor('unique_lock.stranded'));
     }
 

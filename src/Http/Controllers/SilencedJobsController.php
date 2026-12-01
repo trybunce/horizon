@@ -49,7 +49,7 @@ class SilencedJobsController extends Controller
         $jobs = $this->jobs
             ->getSilenced($request->query('starting_at', -1))
             ->map(function ($job) {
-                $job->payload = json_decode($job->payload);
+                $job->payload = $this->decodePayload($job->payload);
 
                 return $job;
             })
@@ -69,7 +69,7 @@ class SilencedJobsController extends Controller
      */
     protected function decode($job)
     {
-        $job->payload = json_decode($job->payload);
+        $job->payload = $this->decodePayload($job->payload);
 
         return $job;
     }

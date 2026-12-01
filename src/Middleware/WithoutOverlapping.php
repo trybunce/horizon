@@ -4,10 +4,12 @@ namespace Laravel\Horizon\Middleware;
 
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Queue\Middleware\WithoutOverlapping as BaseWithoutOverlapping;
 use Illuminate\Support\Carbon;
 use Laravel\Horizon\Locks\CacheLocks;
 use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 
 class WithoutOverlapping extends BaseWithoutOverlapping
 {
@@ -78,7 +80,7 @@ class WithoutOverlapping extends BaseWithoutOverlapping
             'key' => $key,
             'owner' => $owner,
             'job' => $this->jobName($job),
-            'unique_id' => (string) $this->key,
+            'unique_id' => UniqueLockDetails::displayId(['id' => (string) $this->key, 'encrypted' => $job instanceof ShouldBeEncrypted]),
             'job_id' => $payload->id(),
             'connection' => $this->queueJob($job)->getConnectionName(),
             'queue' => $this->queueJob($job)->getQueue(),
@@ -118,10 +120,12 @@ class WithoutOverlapping extends BaseWithoutOverlapping
 
         $this->countOutcome('overlap', $this->key, $job, 'dropped', $config);
 
+        $hash = CacheLocks::hash($this->getLockKey($job));
+
         $this->logDropped(
             $job, 'job.overlap_dropped',
-            "was dropped because an overlapping job holds the lock [{$this->getLockKey($job)}]",
-            ['lock' => $this->getLockKey($job)]
+            "was dropped because an overlapping job holds its lock [lock:{$hash}]",
+            ['lock_hash' => $hash]
         );
     }
 }

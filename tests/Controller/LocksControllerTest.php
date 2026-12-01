@@ -103,7 +103,7 @@ class LocksControllerTest extends ControllerTest
 
         $record = $this->recordFor('unique_lock.released_from_dashboard');
 
-        $this->assertSame($lock['key'], $record['context']['lock']);
+        $this->assertSame(substr(hash('sha256', $lock['key']), 0, 12), $record['context']['lock_hash']);
         $this->assertSame($lock['job_id'], $record['context']['job_id']);
     }
 

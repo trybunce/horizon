@@ -211,7 +211,7 @@ class LockInsightsTest extends IntegrationTest
         $record = $this->recordFor('unique_lock.discarded');
 
         $this->assertSame('warning', $record['level']);
-        $this->assertSame($this->key('a'), $record['context']['lock']);
+        $this->assertSame(substr(hash('sha256', $this->key('a')), 0, 12), $record['context']['lock_hash']);
         $this->assertSame($this->locks()[0]['job_id'], $record['context']['held_by_job_id']);
     }
 

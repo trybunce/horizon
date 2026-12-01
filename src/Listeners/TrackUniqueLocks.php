@@ -6,6 +6,7 @@ use Laravel\Horizon\Events\JobDeleted;
 use Laravel\Horizon\Events\JobPending;
 use Laravel\Horizon\Locks\CacheLocks;
 use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 use Throwable;
 
 class TrackUniqueLocks
@@ -18,14 +19,23 @@ class TrackUniqueLocks
     public $index;
 
     /**
+     * The unique lock details instance.
+     *
+     * @var \Laravel\Horizon\Locks\UniqueLockDetails
+     */
+    public $details;
+
+    /**
      * Create a new listener instance.
      *
      * @param  \Laravel\Horizon\Locks\LockIndex  $index
+     * @param  \Laravel\Horizon\Locks\UniqueLockDetails  $details
      * @return void
      */
-    public function __construct(LockIndex $index)
+    public function __construct(LockIndex $index, UniqueLockDetails $details)
     {
         $this->index = $index;
+        $this->details = $details;
     }
 
     /**
@@ -52,7 +62,7 @@ class TrackUniqueLocks
      */
     public function deleted(JobDeleted $event)
     {
-        if (! $this->index->enabled() || ! $lock = $this->lockOf($event->payload->decoded)) {
+        if (! $lock = $this->lockOf($event->payload->decoded)) {
             return;
         }
 
@@ -75,8 +85,12 @@ class TrackUniqueLocks
      */
     protected function lockOf(array $payload)
     {
-        $lock = $payload['uniqueLock'] ?? null;
+        if (! isset($payload['uniqueLock']) || ! $this->index->enabled()) {
+            return null;
+        }
 
-        return is_array($lock) && is_string($lock['key'] ?? null) && is_string($lock['owner'] ?? null) ? $lock : null;
+        $lock = rescue(fn () => $this->details->fromPayload($payload), report: false);
+
+        return is_array($lock) && is_string($lock['owner'] ?? null) ? $lock : null;
     }
 }

@@ -2,8 +2,6 @@
 
 namespace Laravel\Horizon\Listeners;
 
-use Illuminate\Contracts\Container\Container;
-use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Events\CallQueuedListener;
@@ -19,13 +17,6 @@ use Throwable;
 
 class ReleaseStrandedUniqueLock
 {
-    /**
-     * The container implementation.
-     *
-     * @var \Illuminate\Contracts\Container\Container
-     */
-    public $container;
-
     /**
      * The job logger instance.
      *
@@ -50,15 +41,13 @@ class ReleaseStrandedUniqueLock
     /**
      * Create a new listener instance.
      *
-     * @param  \Illuminate\Contracts\Container\Container  $container
      * @param  \Laravel\Horizon\JobLogger  $logger
      * @param  \Laravel\Horizon\Locks\UniqueLockDetails  $details
      * @param  \Laravel\Horizon\Locks\LockIndex  $index
      * @return void
      */
-    public function __construct(Container $container, JobLogger $logger, UniqueLockDetails $details, LockIndex $index)
+    public function __construct(JobLogger $logger, UniqueLockDetails $details, LockIndex $index)
     {
-        $this->container = $container;
         $this->logger = $logger;
         $this->details = $details;
         $this->index = $index;
@@ -145,7 +134,7 @@ class ReleaseStrandedUniqueLock
 
         $this->logger->job(
             'info', 'unique_lock.released_after_failure', $payload, $event->connectionName, $event->job->getQueue(),
-            "failed while still holding its unique lock [{$lock['key']}], which was released",
+            'failed while still holding its unique lock [lock:'.CacheLocks::hash($lock['key']).'], which was released',
             $this->context($lock)
         );
     }
@@ -160,10 +149,9 @@ class ReleaseStrandedUniqueLock
      */
     protected function lockFor(JobPayload $payload)
     {
-        $recorded = $payload->decoded['uniqueLock'] ?? null;
-
-        if (is_array($recorded) && is_string($recorded['key'] ?? null)) {
-            return $recorded;
+        // Only the lock recorded at dispatch is decrypted; an encrypted command is never decrypted here...
+        if (isset($payload->decoded['uniqueLock'])) {
+            return $this->details->fromPayload($payload->decoded) ?? throw new RuntimeException('Unreadable unique lock.');
         }
 
         $class = $payload->commandName();
@@ -177,7 +165,7 @@ class ReleaseStrandedUniqueLock
     }
 
     /**
-     * Unserialize the command of the given payload, decrypting it first if it was encrypted.
+     * Unserialize the command of the given payload, unless it is encrypted.
      *
      * @param  \Laravel\Horizon\JobPayload  $payload
      * @return mixed
@@ -188,16 +176,8 @@ class ReleaseStrandedUniqueLock
     {
         $command = $payload->decoded['data']['command'] ?? null;
 
-        if (! is_string($command)) {
+        if (! is_string($command) || ! str_starts_with($command, 'O:')) {
             return null;
-        }
-
-        if (! str_starts_with($command, 'O:')) {
-            if (! $this->container->bound(Encrypter::class)) {
-                throw new RuntimeException('Unable to extract job payload.');
-            }
-
-            $command = $this->container->make(Encrypter::class)->decrypt($command);
         }
 
         $command = unserialize($command);
@@ -222,19 +202,19 @@ class ReleaseStrandedUniqueLock
     {
         $this->logger->job(
             'warning', 'unique_lock.stranded', $payload, $event->connectionName, $event->job->getQueue(),
-            'failed but its unique lock'.($lock['key'] ? " [{$lock['key']}]" : '')." may still be held (detail={$detail})",
+            'failed but its unique lock'.($lock['key'] ? ' [lock:'.CacheLocks::hash($lock['key']).']' : '')." may still be held (detail={$detail})",
             array_merge($this->context($lock), ['detail' => $detail])
         );
     }
 
     /**
-     * Get the log context of the given lock.
+     * Get the log context of the given lock, which never holds its key or unique ID.
      *
      * @param  array  $lock
      * @return array
      */
     protected function context(array $lock)
     {
-        return ['lock' => $lock['key'] ?? null, 'unique_id' => $lock['id'] ?? null];
+        return ['lock_hash' => CacheLocks::hash($lock['key'] ?? null)];
     }
 }

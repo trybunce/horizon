@@ -53,12 +53,13 @@ class LockReleaser
 
         $kind = ($entry['kind'] ?? 'unique') === 'overlap' ? 'overlap' : 'unique';
 
-        $this->logger->log('info', ucfirst($kind)." lock [{$entry['key']}] of ".($entry['job'] ?? 'an unknown job')." was released from the {$source}", [
+        $hash = CacheLocks::hash($entry['key']);
+
+        $this->logger->log('info', ucfirst($kind)." lock [lock:{$hash}] of ".($entry['job'] ?? 'an unknown job')." was released from the {$source}", [
             'event' => "{$kind}_lock.released_from_dashboard",
-            'lock' => $entry['key'],
             'job' => $entry['job'] ?? null,
+            'lock_hash' => $hash,
             'job_id' => $entry['job_id'] ?? null,
-            'unique_id' => $entry['unique_id'] ?? null,
             'state' => $entry['state'] ?? null,
             'source' => $source,
             'user' => $user,
@@ -87,7 +88,8 @@ class LockReleaser
                 continue;
             }
 
-            $summary = array_intersect_key($entry, array_flip(['kind', 'key', 'job', 'unique_id', 'job_id', 'state']));
+            $summary = array_intersect_key($entry, array_flip(['kind', 'key', 'job', 'unique_id', 'job_id', 'state']))
+                + ['lock_hash' => CacheLocks::hash($entry['key'])];
 
             if ($entry['kind'] === 'overlap' && $entry['held_since'] > Carbon::now()->getTimestamp() - $this->retryAfter($entry)) {
                 $skipped[] = $summary + ['reason' => 'within_retry_after'];

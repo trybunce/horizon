@@ -52,7 +52,7 @@ class LockIndex extends InsightRepository
             'key' => $lock['key'],
             'owner' => $lock['owner'],
             'job' => $job,
-            'unique_id' => $lock['id'] ?? null,
+            'unique_id' => UniqueLockDetails::displayId($lock),
             'job_id' => $jobId,
             'connection' => $connection,
             'queue' => $queue,

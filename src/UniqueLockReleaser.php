@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Events\CallQueuedListener;
 use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 use RuntimeException;
 use Throwable;
 
@@ -99,7 +100,9 @@ class UniqueLockReleaser
 
         (new UniqueLock($this->container->make(Cache::class)))->release($command);
 
-        $owner = $decoded['uniqueLock']['owner'] ?? $command->uniqueLockOwner ?? null;
+        $record = rescue(fn () => $this->container->make(UniqueLockDetails::class)->fromPayload($decoded), report: false);
+
+        $owner = $record['owner'] ?? $command->uniqueLockOwner ?? null;
 
         $this->container->make(LockIndex::class)->forget(UniqueLock::getKey($command), $owner ?: null);
     }

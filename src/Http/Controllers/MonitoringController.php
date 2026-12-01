@@ -88,7 +88,7 @@ class MonitoringController extends Controller
         return $this->jobs
             ->getJobs($jobIds, $startingAt)
             ->map(function ($job) {
-                $job->payload = json_decode($job->payload);
+                $job->payload = $this->decodePayload($job->payload);
 
                 return $job;
             })

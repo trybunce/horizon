@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Listeners;
 use Illuminate\Queue\Events\UniqueJobSkipped;
 use Illuminate\Support\Carbon;
 use Laravel\Horizon\JobLogger;
+use Laravel\Horizon\Locks\CacheLocks;
 use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\LockStats;
 use Laravel\Horizon\Locks\UniqueLockDetails;
@@ -81,17 +82,18 @@ class RecordSkippedDispatch
 
             $name = method_exists($job, 'displayName') ? $job->displayName() : get_class($job);
 
-            $this->stats->recordSkipped($name, $lock['id'], $lock['key']);
+            $hash = CacheLocks::hash($lock['key']);
+
+            $this->stats->recordSkipped($name, UniqueLockDetails::displayId($lock), $hash);
 
             $holder = rescue(fn () => $this->index->find($lock['key']), report: false);
 
             $this->logger->log(
-                'warning', "Dispatch of {$name} was discarded because its unique lock [{$lock['key']}] is held".
+                'warning', "Dispatch of {$name} was discarded because its unique lock [lock:{$hash}] is held".
                     (isset($holder['job_id']) ? " by [job:{$holder['job_id']}]" : ''), [
                         'event' => 'unique_lock.discarded',
                         'job' => $name,
-                        'unique_id' => $lock['id'],
-                        'lock' => $lock['key'],
+                        'lock_hash' => $hash,
                         'held_by_job_id' => $holder['job_id'] ?? null,
                         'held_for_seconds' => isset($holder['held_since']) ? Carbon::now()->getTimestamp() - $holder['held_since'] : null,
                     ]

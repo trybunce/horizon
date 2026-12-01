@@ -31,6 +31,17 @@ class CacheLocks
     }
 
     /**
+     * Get a short hash of the given lock key, to refer to the lock without writing its key.
+     *
+     * @param  string|null  $key
+     * @return string|null
+     */
+    public static function hash($key)
+    {
+        return is_string($key) ? substr(hash('sha256', $key), 0, 12) : null;
+    }
+
+    /**
      * Get the owner currently holding the given lock, or null if nobody holds it.
      *
      * @param  \Illuminate\Contracts\Cache\Repository  $cache

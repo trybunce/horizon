@@ -34,16 +34,16 @@ class LockStats extends InsightRepository
      *
      * @param  string  $job
      * @param  string|null  $uniqueId
-     * @param  string|null  $key
+     * @param  string|null  $lockHash
      * @return void
      */
-    public function recordSkipped($job, $uniqueId, $key)
+    public function recordSkipped($job, $uniqueId, $lockHash)
     {
-        $this->increment(["skipped|{$job}" => 1], function ($pipe) use ($job, $uniqueId, $key) {
+        $this->increment(["skipped|{$job}" => 1], function ($pipe) use ($job, $uniqueId, $lockHash) {
             $pipe->lpush('lock_skipped_recent', json_encode([
                 'job' => $job,
                 'unique_id' => $uniqueId,
-                'key' => $key,
+                'lock_hash' => $lockHash,
                 'at' => Carbon::now()->getTimestamp(),
             ]));
 

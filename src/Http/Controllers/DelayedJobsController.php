@@ -65,7 +65,7 @@ class DelayedJobsController extends Controller
      */
     protected function decode($job)
     {
-        $job->payload = json_decode($job->payload);
+        $job->payload = $this->decodePayload($job->payload);
 
         $job->available_at = is_null($job->available_at) ? null : (int) $job->available_at;
 
