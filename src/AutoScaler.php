@@ -76,8 +76,15 @@ class AutoScaler
      */
     protected function timeToClearPerQueue(Supervisor $supervisor, Collection $pools)
     {
-        return $pools->mapWithKeys(function ($pool, $queue) use ($supervisor) {
-            $queues = collect(explode(',', $queue))->map(function ($_queue) use ($supervisor) {
+        $pauser = app(QueuePauser::class);
+
+        return $pools->mapWithKeys(function ($pool, $queue) use ($supervisor, $pauser) {
+            $queues = collect(explode(',', $queue))->map(function ($_queue) use ($supervisor, $pauser) {
+                // Workers skip paused queues, so their jobs should not attract more processes...
+                if ($pauser->isPaused($supervisor->options->connection, $_queue)) {
+                    return ['size' => 0, 'time' => 0];
+                }
+
                 $size = $this->queue->connection($supervisor->options->connection)->readyNow($_queue);
 
                 return [

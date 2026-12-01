@@ -99,7 +99,7 @@ class DashboardStatsControllerTest extends ControllerTest
         ]);
     }
 
-    public function test_paused_status_isnt_reflected_if_not_all_master_supervisors_are_paused()
+    public function test_paused_status_is_reflected_if_any_master_supervisor_is_paused()
     {
         $masters = Mockery::mock(MasterSupervisorRepository::class);
         $masters->shouldReceive('all')->andReturn([
@@ -116,6 +116,29 @@ class DashboardStatsControllerTest extends ControllerTest
             ->get('/horizon/api/stats');
 
         $response->assertJson([
+            'pausedMasters' => 1,
+            'status' => 'paused',
+        ]);
+    }
+
+    public function test_running_status_is_reflected_if_no_master_supervisor_is_paused()
+    {
+        $masters = Mockery::mock(MasterSupervisorRepository::class);
+        $masters->shouldReceive('all')->andReturn([
+            (object) [
+                'status' => 'running',
+            ],
+            (object) [
+                'status' => 'running',
+            ],
+        ]);
+        $this->app->instance(MasterSupervisorRepository::class, $masters);
+
+        $response = $this->actingAs(new Fakes\User)
+            ->get('/horizon/api/stats');
+
+        $response->assertJson([
+            'pausedMasters' => 0,
             'status' => 'running',
         ]);
     }

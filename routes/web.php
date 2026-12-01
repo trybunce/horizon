@@ -6,6 +6,15 @@ Route::prefix('api')->group(function () {
     // Dashboard Routes...
     Route::get('/stats', 'DashboardStatsController@index')->name('horizon.stats.index');
 
+    // Pause Routes...
+    Route::post('/pause', 'PauseController@store')->name('horizon.pause.store');
+    Route::delete('/pause', 'PauseController@destroy')->name('horizon.pause.destroy');
+
+    // Queue Pause Routes...
+    Route::delete('/queues/pause', 'QueuePauseController@resumeAll')->name('horizon.queues-pause.destroy-all');
+    Route::post('/queues/{connection}/{queue}/pause', 'QueuePauseController@store')->name('horizon.queues-pause.store');
+    Route::delete('/queues/{connection}/{queue}/pause', 'QueuePauseController@destroy')->name('horizon.queues-pause.destroy');
+
     // Workload Routes...
     Route::get('/workload', 'WorkloadController@index')->name('horizon.workload.index');
 
