@@ -14,6 +14,14 @@ use Mockery;
 
 class MasterSupervisorPauseCommandsTest extends IntegrationTest
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // A master loop exits the process once its memory limit is passed, which the test suite may reach...
+        config(['horizon.memory_limit' => '1G']);
+    }
+
     public function test_master_pauses_and_continues_from_its_command_queue()
     {
         $master = new MasterSupervisor;

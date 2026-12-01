@@ -19,6 +19,14 @@ use Mockery;
 
 class MasterSupervisorTest extends IntegrationTest
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // A master loop exits the process once its memory limit is passed, which the test suite may reach...
+        config(['horizon.memory_limit' => '1G']);
+    }
+
     public function test_names_can_be_customized()
     {
         MasterSupervisor::determineNameUsing(function () {

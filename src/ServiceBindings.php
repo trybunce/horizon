@@ -41,6 +41,7 @@ trait ServiceBindings
         Contracts\WorkloadRepository::class => Repositories\RedisWorkloadRepository::class,
 
         // Notifications...
+        Contracts\AlertNotification::class => Notifications\AlertNotification::class,
         Contracts\LongWaitDetectedNotification::class => Notifications\LongWaitDetected::class,
     ];
 }

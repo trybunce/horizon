@@ -312,6 +312,11 @@ return [
     | seconds. The checks and their timers keep running, so what still fires
     | when the quiet window ends is sent then. Recoveries are never held.
     |
+    | Alerts go to every channel with a destination. An empty mail, Slack or
+    | SMS channel uses the route given to Horizon::routeMailNotificationsTo
+    | and its siblings. "routes" narrows the channels of a severity, e.g.
+    | 'critical' => ['slack', 'sms']; severities not listed go everywhere.
+    |
     | Every check accepts "enabled", "for", "threshold", "window", "severity"
     | (critical, warning or info) and "cooldown". Register your own checks,
     | which extend Laravel\Horizon\Alerts\Checks\Check, using the method
@@ -321,6 +326,15 @@ return [
 
     'alerts' => [
         'enabled' => env('HORIZON_ALERTS', false),
+        'channels' => [
+            'mail' => env('HORIZON_ALERT_MAIL'),
+            'slack' => env('HORIZON_ALERT_SLACK'),
+            'sms' => env('HORIZON_ALERT_SMS'),
+            'webhook' => env('HORIZON_ALERT_WEBHOOK'),
+            'webhook_headers' => [],
+            'webhook_timeout' => 5,
+        ],
+        'routes' => [],
         'interval' => 60,
         'cooldown' => 900,
         'suppress_after_deploy' => 300,

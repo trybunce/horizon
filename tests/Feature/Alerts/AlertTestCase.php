@@ -24,6 +24,7 @@ abstract class AlertTestCase extends IntegrationTest
         parent::setUp();
 
         FakeCheck::reset();
+        $this->resetNotificationRoutes();
 
         config(['horizon.alerts.enabled' => true]);
 
@@ -35,8 +36,19 @@ abstract class AlertTestCase extends IntegrationTest
         Horizon::$alertChecks = [];
 
         FakeCheck::reset();
+        $this->resetNotificationRoutes();
 
         parent::tearDown();
+    }
+
+    /**
+     * Forget the notification routes given to Horizon.
+     *
+     * @return void
+     */
+    protected function resetNotificationRoutes()
+    {
+        Horizon::$email = Horizon::$slackWebhookUrl = Horizon::$slackChannel = Horizon::$smsNumber = null;
     }
 
     /**
