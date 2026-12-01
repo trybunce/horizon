@@ -44,6 +44,8 @@ class QueueCommandString
     /**
      * Get the additional option string for the command.
      *
+     * A memory limit with a unit, such as "1G", is passed on in megabytes as the worker reads it.
+     *
      * @param  \Laravel\Horizon\SupervisorOptions  $options
      * @param  bool  $paused
      * @return string
@@ -51,7 +53,7 @@ class QueueCommandString
     public static function toOptionsString(SupervisorOptions $options, $paused = false)
     {
         $string = sprintf('--backoff=%s --max-time=%s --max-jobs=%s --memory=%s --queue="%s" --sleep=%s --timeout=%s --tries=%s --rest=%s',
-            $options->backoff, $options->maxTime, $options->maxJobs, $options->memory,
+            $options->backoff, $options->maxTime, $options->maxJobs, MemoryLimit::forWorker($options->memory),
             $options->queue, $options->sleep, $options->timeout, $options->maxTries, $options->rest
         );
 

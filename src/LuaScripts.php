@@ -137,6 +137,40 @@ LUA;
     }
 
     /**
+     * Update the fields of an insights bucket and keep it for the retention period.
+     *
+     * Each update is three arguments: the operation ("add", "max" or "set"), the field and the value.
+     *
+     * KEYS[1] - The name of the bucket hash
+     * ARGV[1] - The number of seconds to keep the bucket
+     * ARGV[2...] - The updates
+     *
+     * @return string
+     */
+    public static function updateInsights()
+    {
+        return <<<'LUA'
+            for i = 2, #ARGV, 3 do
+                local operation, field, value = ARGV[i], ARGV[i + 1], ARGV[i + 2]
+
+                if operation == 'max' then
+                    local current = redis.call('hget', KEYS[1], field)
+
+                    if not current or tonumber(value) > tonumber(current) then
+                        redis.call('hset', KEYS[1], field, value)
+                    end
+                elseif operation == 'set' then
+                    redis.call('hset', KEYS[1], field, value)
+                else
+                    redis.call('hincrbyfloat', KEYS[1], field, value)
+                end
+            end
+
+            redis.call('expire', KEYS[1], ARGV[1])
+LUA;
+    }
+
+    /**
      * Get the Lua script for purging recent and pending jobs off of the queue.
      *
      * KEYS[1] - The name of the recent jobs sorted set

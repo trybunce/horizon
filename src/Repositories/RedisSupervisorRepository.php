@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Arr;
 use Laravel\Horizon\Contracts\SupervisorRepository;
+use Laravel\Horizon\MemoryLimit;
 use Laravel\Horizon\Supervisor;
 
 class RedisSupervisorRepository implements SupervisorRepository
@@ -73,7 +74,7 @@ class RedisSupervisorRepository implements SupervisorRepository
     {
         $records = $this->pipeline(function ($pipe) use ($names) {
             foreach ($names as $name) {
-                $pipe->hmget('supervisor:'.$name, ['name', 'master', 'pid', 'status', 'processes', 'options']);
+                $pipe->hmget('supervisor:'.$name, ['name', 'master', 'pid', 'status', 'processes', 'options', 'memory', 'memory_limit']);
             }
         });
 
@@ -89,6 +90,8 @@ class RedisSupervisorRepository implements SupervisorRepository
                     'status' => $record[3],
                     'processes' => json_decode($record[4], true),
                     'options' => json_decode($record[5], true),
+                    'memory' => is_numeric($record[6] ?? null) ? (int) $record[6] : null,
+                    'memory_limit' => is_numeric($record[7] ?? null) ? (int) $record[7] : null,
                 ];
             })
             ->filter()
@@ -109,6 +112,8 @@ class RedisSupervisorRepository implements SupervisorRepository
     /**
      * Update the information about the given supervisor process.
      *
+     * The memory of the supervisor and its limit are stored in bytes.
+     *
      * @param  \Laravel\Horizon\Supervisor  $supervisor
      * @return void
      */
@@ -127,6 +132,8 @@ class RedisSupervisorRepository implements SupervisorRepository
                     'status' => $supervisor->working ? 'running' : 'paused',
                     'processes' => $processes,
                     'options' => $supervisor->options->toJson(),
+                    'memory' => (int) round($supervisor->memoryUsage() * 1024 * 1024),
+                    'memory_limit' => MemoryLimit::toBytes($supervisor->options->memory) ?? '',
                 ]
             );
 

@@ -40,7 +40,7 @@ class SupervisorsCommand extends Command
         $this->output->writeln('');
 
         $this->table([
-            'Name', 'PID', 'Status', 'Workers', 'Balancing',
+            'Name', 'PID', 'Status', 'Workers', 'Balancing', 'Memory',
         ], collect($supervisors)->map(function ($supervisor) {
             return [
                 $supervisor->name,
@@ -50,9 +50,28 @@ class SupervisorsCommand extends Command
                     return $queue.' ('.$count.')';
                 })->implode(', '),
                 $supervisor->options['balance'],
+                $this->memory($supervisor->memory ?? null, $supervisor->memory_limit ?? null),
             ];
         })->all());
 
         $this->output->writeln('');
+    }
+
+    /**
+     * Format the memory of a supervisor and its limit, given in bytes.
+     *
+     * @param  int|null  $memory
+     * @param  int|null  $limit
+     * @return string
+     */
+    protected function memory($memory, $limit)
+    {
+        if (is_null($memory)) {
+            return '-';
+        }
+
+        $megabytes = fn ($bytes) => round($bytes / 1024 / 1024, 1).' MB';
+
+        return is_null($limit) ? $megabytes($memory) : $megabytes($memory).' / '.$megabytes($limit);
     }
 }

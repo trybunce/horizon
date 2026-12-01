@@ -4,11 +4,14 @@ namespace Laravel\Horizon\Listeners;
 
 use Laravel\Horizon\Events\SupervisorLooped;
 use Laravel\Horizon\Events\SupervisorOutOfMemory;
+use Laravel\Horizon\MemoryLimit;
 
 class MonitorSupervisorMemory
 {
     /**
      * Handle the event.
+     *
+     * The limit may carry a unit, such as "512M" or "1G". A plain number is in megabytes.
      *
      * @param  \Laravel\Horizon\Events\SupervisorLooped  $event
      * @return void
@@ -17,7 +20,11 @@ class MonitorSupervisorMemory
     {
         $supervisor = $event->supervisor;
 
-        if (($memoryUsage = $supervisor->memoryUsage()) > $supervisor->options->memory) {
+        if (is_null($limit = MemoryLimit::toMegabytes($supervisor->options->memory))) {
+            return;
+        }
+
+        if (($memoryUsage = $supervisor->memoryUsage()) > $limit) {
             event((new SupervisorOutOfMemory($supervisor))->setMemoryUsage($memoryUsage));
 
             $supervisor->terminate(12);

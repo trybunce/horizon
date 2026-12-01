@@ -14,6 +14,7 @@ trait ServiceBindings
         AutoScaler::class,
         Contracts\HorizonCommandQueue::class => RedisHorizonCommandQueue::class,
         JobResourceMeter::class,
+        Listeners\SampleInsights::class,
         Listeners\TrimRecentJobs::class,
         Listeners\TrimFailedJobs::class,
         Listeners\TrimMonitoredJobs::class,
@@ -22,6 +23,7 @@ trait ServiceBindings
         Stopwatch::class,
 
         // Repository services...
+        Contracts\InsightsRepository::class => Repositories\RedisInsightsRepository::class,
         Contracts\JobRepository::class => Repositories\RedisJobRepository::class,
         Contracts\MasterSupervisorRepository::class => Repositories\RedisMasterSupervisorRepository::class,
         Contracts\MetricsRepository::class => Repositories\RedisMetricsRepository::class,

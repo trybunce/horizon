@@ -36,4 +36,19 @@ class MonitorSupervisorMemoryTest extends IntegrationTest
 
         $monitor->handle(new SupervisorLooped($supervisor));
     }
+
+    public function test_memory_limits_with_units_are_compared_as_megabytes()
+    {
+        $monitor = new MonitorSupervisorMemory;
+
+        $supervisor = Mockery::mock(Supervisor::class);
+        $supervisor->options = new SupervisorOptions('redis', 'default');
+        $supervisor->options->memory = '1G';
+
+        $supervisor->shouldReceive('memoryUsage')->andReturn(600, 1100);
+        $supervisor->shouldReceive('terminate')->once()->with(12);
+
+        $monitor->handle(new SupervisorLooped($supervisor));
+        $monitor->handle(new SupervisorLooped($supervisor));
+    }
 }
