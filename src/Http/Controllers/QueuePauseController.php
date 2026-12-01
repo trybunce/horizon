@@ -45,6 +45,23 @@ class QueuePauseController extends Controller
     }
 
     /**
+     * Lift the pause of all queues.
+     *
+     * @param  \Laravel\Horizon\QueuePauser  $pauser
+     * @return \Illuminate\Http\Response|\Illuminate\Http\JsonResponse
+     */
+    public function resumeAll(QueuePauser $pauser)
+    {
+        if (! $pauser->supportsPausingAll()) {
+            return response()->json(['message' => 'Pausing all queues is not supported in this environment.'], 409);
+        }
+
+        $pauser->resumeAll();
+
+        return response()->noContent();
+    }
+
+    /**
      * Get an error response if the given queue can not be paused or resumed.
      *
      * @param  \Laravel\Horizon\QueuePauser  $pauser

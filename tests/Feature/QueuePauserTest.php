@@ -73,4 +73,35 @@ class QueuePauserTest extends IntegrationTest
 
         $this->assertTrue($pauser->isPaused('redis', 'emails,reports'));
     }
+
+    public function test_pausing_all_queues_is_detected_and_can_be_lifted()
+    {
+        $this->requirePausingAllQueues();
+        $this->useRedisCacheForQueuePausing();
+
+        $pauser = app(QueuePauser::class);
+
+        $pauser->pause('redis', 'emails');
+
+        $this->assertTrue($pauser->supportsPausingAll());
+        $this->assertFalse($pauser->allPaused());
+
+        app('queue')->pauseAll();
+
+        $this->assertTrue($pauser->allPaused());
+
+        $pauser->resumeAll();
+
+        $this->assertFalse($pauser->allPaused());
+        $this->assertTrue($pauser->isPaused('redis', 'emails'));
+        $this->assertFalse($pauser->isPaused('redis', 'reports'));
+    }
+
+    public function test_pausing_all_queues_is_unsupported_with_an_array_cache_store()
+    {
+        $this->app['config']->set('cache.default', 'array');
+
+        $this->assertFalse(app(QueuePauser::class)->supportsPausingAll());
+        $this->assertFalse(app(QueuePauser::class)->allPaused());
+    }
 }

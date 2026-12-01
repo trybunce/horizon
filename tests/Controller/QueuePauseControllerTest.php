@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon\Tests\Controller;
 
+use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Tests\ControllerTest;
 use Laravel\Horizon\Tests\InteractsWithQueuePausing;
 use Laravel\Horizon\WaitTimeCalculator;
@@ -118,5 +119,67 @@ class QueuePauseControllerTest extends ControllerTest
         );
 
         $this->assertTrue($workload['first,second']['paused']);
+    }
+
+    public function test_stats_report_when_all_queues_are_paused()
+    {
+        $this->requirePausingAllQueues();
+        $this->useRedisCacheForQueuePausing();
+
+        $this->actingAs(new Fakes\User)
+            ->get('/horizon/api/stats')
+            ->assertJson(['allQueuesPaused' => false]);
+
+        app('queue')->pauseAll();
+
+        $this->actingAs(new Fakes\User)
+            ->get('/horizon/api/stats')
+            ->assertJson(['allQueuesPaused' => true]);
+    }
+
+    public function test_pausing_all_queues_can_be_lifted_without_resuming_single_queues()
+    {
+        $this->requirePausingAllQueues();
+        $this->useRedisCacheForQueuePausing();
+
+        app('queue')->pause('redis', 'emails');
+        app('queue')->pauseAll();
+
+        $this->actingAs(new Fakes\User)
+            ->delete('/horizon/api/queues/pause')
+            ->assertNoContent();
+
+        $this->assertFalse(app('queue')->isPaused('redis', 'default'));
+        $this->assertTrue(app('queue')->isPaused('redis', 'emails'));
+    }
+
+    public function test_lifting_the_pause_of_all_queues_conflicts_when_it_is_unsupported()
+    {
+        $this->app['config']->set('cache.default', 'array');
+
+        $this->actingAs(new Fakes\User)
+            ->delete('/horizon/api/queues/pause')
+            ->assertStatus(409)
+            ->assertExactJson(['message' => 'Pausing all queues is not supported in this environment.']);
+    }
+
+    public function test_resuming_horizon_lifts_the_pause_of_all_queues()
+    {
+        $this->requirePausingAllQueues();
+        $this->useRedisCacheForQueuePausing();
+
+        $masters = Mockery::mock(MasterSupervisorRepository::class);
+        $masters->shouldReceive('names')->andReturn(['web-1-abcd']);
+        $this->app->instance(MasterSupervisorRepository::class, $masters);
+
+        app('queue')->pause('redis', 'emails');
+        app('queue')->pauseAll();
+
+        $this->actingAs(new Fakes\User)
+            ->delete('/horizon/api/pause')
+            ->assertNoContent();
+
+        $this->assertFalse(app('queue')->isPaused('redis', 'default'));
+        $this->assertTrue(app('queue')->isPaused('redis', 'emails'));
     }
 }

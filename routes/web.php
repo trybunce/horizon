@@ -11,6 +11,7 @@ Route::prefix('api')->group(function () {
     Route::delete('/pause', 'PauseController@destroy')->name('horizon.pause.destroy');
 
     // Queue Pause Routes...
+    Route::delete('/queues/pause', 'QueuePauseController@resumeAll')->name('horizon.queues-pause.destroy-all');
     Route::post('/queues/{connection}/{queue}/pause', 'QueuePauseController@store')->name('horizon.queues-pause.store');
     Route::delete('/queues/{connection}/{queue}/pause', 'QueuePauseController@destroy')->name('horizon.queues-pause.destroy');
 

@@ -6,6 +6,7 @@ use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
+use Laravel\Horizon\QueuePauser;
 use Laravel\Horizon\WaitTimeCalculator;
 
 class DashboardStatsController extends Controller
@@ -18,6 +19,7 @@ class DashboardStatsController extends Controller
     public function index()
     {
         return [
+            'allQueuesPaused' => app(QueuePauser::class)->allPaused(),
             'failedJobs' => app(JobRepository::class)->countRecentlyFailed(),
             'jobsPerMinute' => app(MetricsRepository::class)->jobsProcessedPerMinute(),
             'pausedMasters' => $this->totalPausedMasters(),

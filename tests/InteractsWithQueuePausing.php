@@ -26,6 +26,18 @@ trait InteractsWithQueuePausing
     }
 
     /**
+     * Skip the test when the framework can not pause all queues.
+     *
+     * @return void
+     */
+    protected function requirePausingAllQueues()
+    {
+        if (! method_exists(QueueManager::class, 'pauseAll')) {
+            $this->markTestSkipped('Pausing all queues requires Laravel 13.25 or later.');
+        }
+    }
+
+    /**
      * Remove the paused state of every queue used by the tests.
      *
      * @return void

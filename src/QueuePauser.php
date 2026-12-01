@@ -42,6 +42,20 @@ class QueuePauser
     }
 
     /**
+     * Determine if all queues can be paused at once in this environment.
+     *
+     * Requires Laravel 13.25+ in addition to single queue pausing support.
+     *
+     * @return bool
+     */
+    public function supportsPausingAll()
+    {
+        return $this->supported()
+            && method_exists($this->queue, 'pauseAll')
+            && method_exists($this->queue, 'resumeAll');
+    }
+
+    /**
      * Pause the given queue, or every queue of a comma-joined group.
      *
      * @param  string  $connection
@@ -97,6 +111,34 @@ class QueuePauser
         }
 
         return true;
+    }
+
+    /**
+     * Determine if all queues have been paused at once.
+     *
+     * @return bool
+     */
+    public function allPaused()
+    {
+        if (! $this->supportsPausingAll()) {
+            return false;
+        }
+
+        // The framework has no getter for the "pause all" flag, but while the flag is set every
+        // queue is reported as paused, including this nameless one that can't be paused alone...
+        return $this->queue->isPaused('', '');
+    }
+
+    /**
+     * Lift the pause of all queues, keeping single queues that were paused on their own.
+     *
+     * @return void
+     */
+    public function resumeAll()
+    {
+        if ($this->supportsPausingAll()) {
+            $this->queue->resumeAll();
+        }
     }
 
     /**
