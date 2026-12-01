@@ -55,6 +55,13 @@ class Supervisor implements Pausable, Restartable, Terminable
     public $lastAutoScaled;
 
     /**
+     * The time at which this supervisor started, as a UNIX timestamp.
+     *
+     * @var int
+     */
+    public $startedAt;
+
+    /**
      * The output handler.
      *
      * @var \Closure|null
@@ -71,6 +78,7 @@ class Supervisor implements Pausable, Restartable, Terminable
     {
         $this->options = $options;
         $this->name = $options->name;
+        $this->startedAt = CarbonImmutable::now()->getTimestamp();
         $this->processPools = $this->createProcessPools();
 
         $this->output = function () {
