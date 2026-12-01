@@ -9,6 +9,7 @@ use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Events\CallQueuedListener;
+use Laravel\Horizon\Locks\LockIndex;
 use RuntimeException;
 use Throwable;
 
@@ -97,6 +98,10 @@ class UniqueLockReleaser
         }
 
         (new UniqueLock($this->container->make(Cache::class)))->release($command);
+
+        $owner = $decoded['uniqueLock']['owner'] ?? $command->uniqueLockOwner ?? null;
+
+        $this->container->make(LockIndex::class)->forget(UniqueLock::getKey($command), $owner ?: null);
     }
 
     /**

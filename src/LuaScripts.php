@@ -128,4 +128,63 @@ LUA;
             return 1
 LUA;
     }
+
+    /**
+     * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
+     *
+     * KEYS[1] - The lock index sorted set, scored by expiry
+     * KEYS[2] - The lock index entries hash
+     * ARGV[1] - The cache key of the lock
+     * ARGV[2] - The score of the lock
+     * ARGV[3] - The JSON encoded entry
+     * ARGV[4] - The maximum number of locks in the index
+     *
+     * @return string
+     */
+    public static function putLockIndexEntry()
+    {
+        return <<<'LUA'
+            redis.call('hset', KEYS[2], ARGV[1], ARGV[3])
+            redis.call('zadd', KEYS[1], ARGV[2], ARGV[1])
+
+            local excess = redis.call('zcard', KEYS[1]) - tonumber(ARGV[4])
+
+            if excess > 0 then
+                local dropped = redis.call('zrange', KEYS[1], 0, excess - 1)
+
+                redis.call('zremrangebyrank', KEYS[1], 0, excess - 1)
+                redis.call('hdel', KEYS[2], unpack(dropped))
+            end
+LUA;
+    }
+
+    /**
+     * Get the Lua script for removing a lock from the lock index, if it was recorded for the given owner.
+     *
+     * KEYS[1] - The lock index sorted set, scored by expiry
+     * KEYS[2] - The lock index entries hash
+     * ARGV[1] - The cache key of the lock
+     * ARGV[2] - The owner of the lock, or an empty string for any owner
+     *
+     * @return string
+     */
+    public static function forgetLockIndexEntry()
+    {
+        return <<<'LUA'
+            local entry = redis.call('hget', KEYS[2], ARGV[1])
+
+            if not entry then
+                return 0
+            end
+
+            if ARGV[2] ~= '' and cjson.decode(entry)['owner'] ~= ARGV[2] then
+                return 0
+            end
+
+            redis.call('hdel', KEYS[2], ARGV[1])
+            redis.call('zrem', KEYS[1], ARGV[1])
+
+            return 1
+LUA;
+    }
 }

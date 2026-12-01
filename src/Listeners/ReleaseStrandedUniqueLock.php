@@ -12,6 +12,7 @@ use Illuminate\Queue\Jobs\RedisJob;
 use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Locks\CacheLocks;
+use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\UniqueLockDetails;
 use RuntimeException;
 use Throwable;
@@ -40,18 +41,27 @@ class ReleaseStrandedUniqueLock
     public $details;
 
     /**
+     * The lock index instance.
+     *
+     * @var \Laravel\Horizon\Locks\LockIndex
+     */
+    public $index;
+
+    /**
      * Create a new listener instance.
      *
      * @param  \Illuminate\Contracts\Container\Container  $container
      * @param  \Laravel\Horizon\JobLogger  $logger
      * @param  \Laravel\Horizon\Locks\UniqueLockDetails  $details
+     * @param  \Laravel\Horizon\Locks\LockIndex  $index
      * @return void
      */
-    public function __construct(Container $container, JobLogger $logger, UniqueLockDetails $details)
+    public function __construct(Container $container, JobLogger $logger, UniqueLockDetails $details, LockIndex $index)
     {
         $this->container = $container;
         $this->logger = $logger;
         $this->details = $details;
+        $this->index = $index;
     }
 
     /**
@@ -103,6 +113,8 @@ class ReleaseStrandedUniqueLock
 
             // The lock expired, was released, or now belongs to a newer dispatch...
             if ($holder === null || ($lock['owner'] !== null && $holder !== $lock['owner'])) {
+                $this->index->forget($lock['key'], $lock['owner']);
+
                 return;
             }
 
@@ -123,6 +135,8 @@ class ReleaseStrandedUniqueLock
             if (! CacheLocks::release($cache, $lock['key'], $lock['owner'])) {
                 throw new RuntimeException('The lock was not released.');
             }
+
+            $this->index->forget($lock['key'], $lock['owner']);
         } catch (Throwable) {
             $this->stranded($event, $payload, $lock, 'release_failed');
 

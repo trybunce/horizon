@@ -16,6 +16,7 @@ trait ServiceBindings
         Listeners\TrimRecentJobs::class,
         Listeners\TrimFailedJobs::class,
         Listeners\TrimMonitoredJobs::class,
+        Listeners\VerifyLockIndex::class,
         Lock::class,
         ReleaseReasons::class,
         Stopwatch::class,

@@ -82,7 +82,7 @@ class UniqueLockDetails
      * @param  mixed  $job
      * @return array
      */
-    protected function describe($job)
+    public function describe($job)
     {
         $uniqueId = method_exists($job, 'uniqueId') ? $job->uniqueId() : ($job->uniqueId ?? '');
 

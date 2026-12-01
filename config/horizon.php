@@ -126,6 +126,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Lock Insights
+    |--------------------------------------------------------------------------
+    |
+    | Horizon keeps track of the unique locks held by dispatched jobs and of
+    | the dispatches that were skipped because a lock was held, which are
+    | shown on the Locks & Limits screen. Disable this to store nothing.
+    |
+    */
+
+    'lock_insights' => env('HORIZON_LOCK_INSIGHTS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |
