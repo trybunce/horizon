@@ -32,14 +32,30 @@ class WorkerProcess
     public $restartAgainAt;
 
     /**
+     * The options of the supervisor's process pool the worker belongs to.
+     *
+     * @var \Laravel\Horizon\SupervisorOptions|null
+     */
+    public $supervisorOptions;
+
+    /**
+     * The process ID of the last started process, kept after it exits.
+     *
+     * @var int|null
+     */
+    public $pid;
+
+    /**
      * Create a new worker process instance.
      *
      * @param  \Symfony\Component\Process\Process  $process
+     * @param  \Laravel\Horizon\SupervisorOptions|null  $supervisorOptions
      * @return void
      */
-    public function __construct($process)
+    public function __construct($process, ?SupervisorOptions $supervisorOptions = null)
     {
         $this->process = $process;
+        $this->supervisorOptions = $supervisorOptions;
     }
 
     /**
@@ -55,6 +71,8 @@ class WorkerProcess
         $this->cooldown();
 
         $this->process->start($callback);
+
+        $this->pid = $this->process->getPid();
 
         return $this;
     }

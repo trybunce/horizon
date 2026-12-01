@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Repositories;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Laravel\Horizon\Contracts\InsightsRepository;
 use Laravel\Horizon\LuaScripts;
+use Laravel\Horizon\RestartReasons;
 
 class RedisInsightsRepository implements InsightsRepository
 {
@@ -171,6 +172,197 @@ class RedisInsightsRepository implements InsightsRepository
                 fn ($index) => $sampled[$index] ? round($values[$index] ?? 0, 2) : null, array_keys($labels)
             ), $workers),
         ];
+    }
+
+    /**
+     * Keep why the worker process with the given ID is stopping, for its supervisor to read.
+     *
+     * The supervisor reads it as soon as it notices the exit, which may wait for a cooldown.
+     *
+     * @param  int  $pid
+     * @param  array{status: int, reason: string|null, memory: int|null, jobs: int|null}  $report
+     * @return void
+     */
+    public function reportWorkerStop($pid, array $report)
+    {
+        $this->connection()->setex($this->stopKey($pid), 300, json_encode($report));
+    }
+
+    /**
+     * Get and forget why the worker process with the given ID stopped, if it reported it.
+     *
+     * @param  int  $pid
+     * @return array{status: int, reason: string|null, memory: int|null, jobs: int|null}|null
+     */
+    public function pullWorkerStop($pid)
+    {
+        $report = $this->connection()->get($key = $this->stopKey($pid));
+
+        if (! is_string($report)) {
+            return null;
+        }
+
+        $this->connection()->del($key);
+
+        return is_array($report = json_decode($report, true)) ? $report : null;
+    }
+
+    /**
+     * Record a worker of the given supervisor and queue that was restarted for the given reason.
+     *
+     * The memory (bytes) and jobs processed at exit are kept when the worker reported them:
+     * the highest memory, and the jobs summed with a count of the restarts that reported them.
+     *
+     * @param  string  $supervisor
+     * @param  string  $queue
+     * @param  string  $reason
+     * @param  int|null  $memory
+     * @param  int|null  $jobs
+     * @return void
+     */
+    public function recordRestart($supervisor, $queue, $reason, $memory = null, $jobs = null)
+    {
+        $subject = [$supervisor, (string) $queue, $reason];
+
+        $updates = [['add', $this->field('count', $subject), 1]];
+
+        if (! is_null($memory)) {
+            $updates[] = ['max', $this->field('memory', $subject), (int) $memory];
+        }
+
+        if (! is_null($jobs)) {
+            $updates[] = ['add', $this->field('jobs', $subject), (int) $jobs];
+            $updates[] = ['add', $this->field('reported', $subject), 1];
+        }
+
+        $this->update('restarts', $updates);
+    }
+
+    /**
+     * Get the number of worker restarts for each reason.
+     *
+     * The reasons are empty when there were no restarts at all. A bucket is zero when Horizon was
+     * sampled in it without restarts, and null when it was not sampled.
+     *
+     * @return array{labels: array<int, int>, reasons: object}
+     */
+    public function restarts()
+    {
+        [$labels, $buckets, $sampled] = $this->readRestarts();
+
+        $counts = [];
+
+        foreach ($buckets as $index => $bucket) {
+            foreach ($bucket['count'] ?? [] as $subject => $count) {
+                [, , $reason] = json_decode($subject, true);
+
+                $counts[$reason][$index] = ($counts[$reason][$index] ?? 0) + $count;
+            }
+        }
+
+        return [
+            'labels' => $labels,
+            'reasons' => (object) (empty($counts) ? [] : collect(RestartReasons::all())->mapWithKeys(fn ($reason) => [
+                $reason => $this->counts($counts[$reason] ?? [], $sampled),
+            ])->all()),
+        ];
+    }
+
+    /**
+     * Get the number of worker restarts of each supervisor, with totals per supervisor and queue.
+     *
+     * The totals hold the restarts per reason, the highest memory at exit and the average
+     * number of jobs a worker had processed, when the workers reported them.
+     *
+     * @return array{labels: array<int, int>, supervisors: object, groups: array}
+     */
+    public function restartsBySupervisor()
+    {
+        [$labels, $buckets, $sampled] = $this->readRestarts();
+
+        $supervisors = $groups = [];
+
+        foreach ($buckets as $index => $bucket) {
+            foreach ($bucket['count'] ?? [] as $subject => $count) {
+                [$supervisor, $queue, $reason] = json_decode($subject, true);
+
+                $supervisors[$supervisor][$index] = ($supervisors[$supervisor][$index] ?? 0) + $count;
+
+                $group = &$groups[json_encode([$supervisor, $queue])];
+                $group['reasons'][$reason] = ($group['reasons'][$reason] ?? 0) + $count;
+                $group['memory'] = max($group['memory'] ?? null, isset($bucket['memory'][$subject]) ? (int) $bucket['memory'][$subject] : null);
+                $group['jobs'] = ($group['jobs'] ?? 0) + ($bucket['jobs'][$subject] ?? 0);
+                $group['reported'] = ($group['reported'] ?? 0) + ($bucket['reported'][$subject] ?? 0);
+                unset($group);
+            }
+        }
+
+        ksort($supervisors);
+        ksort($groups);
+
+        return [
+            'labels' => $labels,
+            'supervisors' => (object) array_map(fn ($counts) => $this->counts($counts, $sampled), $supervisors),
+            'groups' => collect($groups)->map(function ($group, $subject) {
+                [$supervisor, $queue] = json_decode($subject, true);
+
+                return [
+                    'supervisor' => $supervisor,
+                    'queue' => $queue,
+                    'reasons' => collect(RestartReasons::all())->mapWithKeys(fn ($reason) => [$reason => (int) ($group['reasons'][$reason] ?? 0)])->all(),
+                    'memory' => $group['memory'],
+                    'jobs' => $group['reported'] > 0 ? round($group['jobs'] / $group['reported'], 1) : null,
+                ];
+            })->values()->all(),
+        ];
+    }
+
+    /**
+     * Read the restart buckets and determine which buckets were sampled.
+     *
+     * A bucket was sampled when a supervisor recorded a sample or a restart in it.
+     *
+     * @return array{0: array<int, int>, 1: array, 2: array<int, bool>}
+     */
+    protected function readRestarts()
+    {
+        [$labels, $buckets] = $this->read('restarts');
+
+        $exists = array_values($this->pipeline(function ($pipe) use ($labels) {
+            foreach ($labels as $bucket) {
+                $pipe->exists('insights:supervisors:'.$bucket);
+            }
+        }));
+
+        $sampled = array_map(fn ($index) => ! empty($buckets[$index]) || (bool) ($exists[$index] ?? false), array_keys($labels));
+
+        return [$labels, $buckets, $sampled];
+    }
+
+    /**
+     * Get the given counts for every bucket, zero when sampled without any and null otherwise.
+     *
+     * @param  array<int, int>  $counts
+     * @param  array<int, bool>  $sampled
+     * @return array<int, int|null>
+     */
+    protected function counts(array $counts, array $sampled)
+    {
+        return array_map(
+            fn ($index) => isset($counts[$index]) ? (int) $counts[$index] : ($sampled[$index] ? 0 : null),
+            array_keys($sampled)
+        );
+    }
+
+    /**
+     * Get the key a worker process reports why it stopped in.
+     *
+     * @param  int  $pid
+     * @return string
+     */
+    protected function stopKey($pid)
+    {
+        return 'insights:stopping:'.gethostname().':'.(int) $pid;
     }
 
     /**

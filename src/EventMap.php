@@ -92,8 +92,12 @@ trait EventMap
             Listeners\SampleInsights::class,
         ],
 
+        \Illuminate\Queue\Events\WorkerStopping::class => [
+            Listeners\RecordWorkerRestart::class.'@stopping',
+        ],
+
         Events\WorkerProcessRestarting::class => [
-            //
+            Listeners\RecordWorkerRestart::class,
         ],
 
         Events\SupervisorProcessRestarting::class => [

@@ -35,4 +35,47 @@ interface InsightsRepository
      * @return array{labels: array<int, int>, supervisors: array, masters: array, workers: object}
      */
     public function supervisorInsights();
+
+    /**
+     * Keep why the worker process with the given ID is stopping, for its supervisor to read.
+     *
+     * @param  int  $pid
+     * @param  array{status: int, reason: string|null, memory: int|null, jobs: int|null}  $report
+     * @return void
+     */
+    public function reportWorkerStop($pid, array $report);
+
+    /**
+     * Get and forget why the worker process with the given ID stopped, if it reported it.
+     *
+     * @param  int  $pid
+     * @return array{status: int, reason: string|null, memory: int|null, jobs: int|null}|null
+     */
+    public function pullWorkerStop($pid);
+
+    /**
+     * Record a worker of the given supervisor and queue that was restarted for the given reason.
+     *
+     * @param  string  $supervisor
+     * @param  string  $queue
+     * @param  string  $reason
+     * @param  int|null  $memory
+     * @param  int|null  $jobs
+     * @return void
+     */
+    public function recordRestart($supervisor, $queue, $reason, $memory = null, $jobs = null);
+
+    /**
+     * Get the number of worker restarts for each reason.
+     *
+     * @return array{labels: array<int, int>, reasons: object}
+     */
+    public function restarts();
+
+    /**
+     * Get the number of worker restarts of each supervisor, with totals per supervisor and queue.
+     *
+     * @return array{labels: array<int, int>, supervisors: object, groups: array}
+     */
+    public function restartsBySupervisor();
 }
