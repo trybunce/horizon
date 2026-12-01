@@ -4,6 +4,8 @@ namespace Laravel\Horizon\Repositories;
 
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Support\Str;
+use Laravel\Horizon\Contracts\CountsFailedJobsByQueue;
+use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\Contracts\WorkloadRepository;
@@ -27,6 +29,13 @@ class RedisWorkloadRepository implements WorkloadRepository
     public $waitTime;
 
     /**
+     * The job repository implementation.
+     *
+     * @var \Laravel\Horizon\Contracts\JobRepository
+     */
+    public $jobs;
+
+    /**
      * The master supervisor repository implementation.
      *
      * @var \Laravel\Horizon\Contracts\MasterSupervisorRepository
@@ -47,6 +56,7 @@ class RedisWorkloadRepository implements WorkloadRepository
      * @param  \Laravel\Horizon\WaitTimeCalculator  $waitTime
      * @param  \Laravel\Horizon\Contracts\MasterSupervisorRepository  $masters
      * @param  \Laravel\Horizon\Contracts\SupervisorRepository  $supervisors
+     * @param  \Laravel\Horizon\Contracts\JobRepository  $jobs
      * @return void
      */
     public function __construct(
@@ -54,7 +64,9 @@ class RedisWorkloadRepository implements WorkloadRepository
         WaitTimeCalculator $waitTime,
         MasterSupervisorRepository $masters,
         SupervisorRepository $supervisors,
+        JobRepository $jobs,
     ) {
+        $this->jobs = $jobs;
         $this->queue = $queue;
         $this->masters = $masters;
         $this->waitTime = $waitTime;
@@ -64,7 +76,7 @@ class RedisWorkloadRepository implements WorkloadRepository
     /**
      * Get the current workload of each queue.
      *
-     * @return array<int, array{"name": string, "connection": string, "length": int, "wait": int, "actual_wait": float|null, "expected_wait": float|null, "processes": int, "paused": bool, "split_queues": null|array<int, array{"name": string, "wait": int, "actual_wait": float|null, "expected_wait": float|null, "length": int, "paused": bool}>}>
+     * @return array<int, array{"name": string, "connection": string, "length": int, "delayed": int, "failed": int|null, "wait": int, "actual_wait": float|null, "expected_wait": float|null, "processes": int, "paused": bool, "split_queues": null|array<int, array{"name": string, "length": int, "delayed": int, "failed": int|null, "wait": int, "actual_wait": float|null, "expected_wait": float|null, "paused": bool}>}>
      */
     public function get()
     {
@@ -89,10 +101,16 @@ class RedisWorkloadRepository implements WorkloadRepository
                     'expected' => $this->waitTime->expectedWaitFor($queueName),
                 ]);
 
-                $splitQueues = Str::contains($queue, ',') ? $length->map(function ($length, $queueName) use ($connection, $totalProcesses, $waits, &$wait, $pauser) {
+                $delayed = $length->map(fn ($length, $queueName) => $this->queue->connection($connection)->delayedCount($queueName));
+
+                $failed = $length->map(fn ($length, $queueName) => $this->countFailed($connection, $queueName));
+
+                $splitQueues = Str::contains($queue, ',') ? $length->map(function ($length, $queueName) use ($connection, $totalProcesses, $waits, $delayed, $failed, &$wait, $pauser) {
                     return [
                         'name' => $queueName,
                         'length' => $length,
+                        'delayed' => $delayed[$queueName],
+                        'failed' => $failed[$queueName],
                         'wait' => $wait += $this->waitTime->calculateTimeToClear($connection, $queueName, $totalProcesses),
                         'actual_wait' => $waits[$queueName]['actual'],
                         'expected_wait' => $waits[$queueName]['expected'],
@@ -104,6 +122,8 @@ class RedisWorkloadRepository implements WorkloadRepository
                     'name' => $queueName,
                     'connection' => $connection,
                     'length' => $length->sum(),
+                    'delayed' => $delayed->sum(),
+                    'failed' => $failed->containsStrict(null) ? null : $failed->sum(),
                     'wait' => $waitTime,
                     'actual_wait' => $waits->pluck('actual')->reject(fn ($wait) => is_null($wait))->max(),
                     'expected_wait' => $waits->pluck('expected')->reject(fn ($wait) => is_null($wait))->max(),
@@ -114,6 +134,20 @@ class RedisWorkloadRepository implements WorkloadRepository
             })
             ->values()
             ->toArray();
+    }
+
+    /**
+     * Get the number of failed jobs for the given queue, if the job repository can count them.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @return int|null
+     */
+    private function countFailed($connection, $queue)
+    {
+        return $this->jobs instanceof CountsFailedJobsByQueue
+            ? $this->jobs->countFailedForQueue($connection, $queue)
+            : null;
     }
 
     /**

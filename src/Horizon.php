@@ -5,6 +5,7 @@ namespace Laravel\Horizon;
 use Closure;
 use Exception;
 use Illuminate\Redis\Connections\Connection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use RuntimeException;
@@ -252,6 +253,7 @@ class Horizon
         return [
             'path' => config('horizon.path'),
             'proxy_path' => config('horizon.proxy_path', ''),
+            'default_connection' => Arr::first((array) config('horizon.defaults'))['connection'] ?? 'redis',
             'insights' => (bool) config('horizon.insights.enabled', false),
         ];
     }

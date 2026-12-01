@@ -7,6 +7,8 @@ use Illuminate\Console\ConfirmableTrait;
 use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Arr;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\RedisQueue;
+use Laravel\Horizon\UniqueLockReleaser;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'horizon:clear')]
@@ -34,9 +36,12 @@ class ClearCommand extends Command
     /**
      * Execute the console command.
      *
+     * @param  \Laravel\Horizon\Contracts\JobRepository  $jobRepository
+     * @param  \Illuminate\Queue\QueueManager  $manager
+     * @param  \Laravel\Horizon\UniqueLockReleaser  $locks
      * @return int|null
      */
-    public function handle(JobRepository $jobRepository, QueueManager $manager)
+    public function handle(JobRepository $jobRepository, QueueManager $manager, UniqueLockReleaser $locks)
     {
         if (! $this->confirmToProceed()) {
             return 1;
@@ -45,11 +50,19 @@ class ClearCommand extends Command
         $connection = $this->argument('connection')
             ?: Arr::first($this->laravel['config']->get('horizon.defaults'))['connection'] ?? 'redis';
 
-        if (method_exists($jobRepository, 'purge')) {
-            $jobRepository->purge($queue = $this->getQueue($connection));
+        $queue = $this->getQueue($connection);
+
+        $queues = $manager->connection($connection);
+
+        if ($queues instanceof RedisQueue) {
+            $locks->releaseForQueue($queues, $queue);
         }
 
-        $count = $manager->connection($connection)->clear($queue);
+        if (method_exists($jobRepository, 'purge')) {
+            $jobRepository->purge($queue);
+        }
+
+        $count = $queues->clear($queue);
 
         $this->components->info('Cleared '.$count.' jobs from the ['.$queue.'] queue.');
 

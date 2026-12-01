@@ -12,6 +12,9 @@ use Laravel\Horizon\Events\JobPushed;
 use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
+use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Locks\LockStats;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 
 class RedisQueue extends BaseQueue
 {
@@ -50,6 +53,96 @@ class RedisQueue extends BaseQueue
             : $this->getQueue($queue);
 
         return $this->getConnection()->lindex($key, 0) ?: null;
+    }
+
+    /**
+     * Get the number of delayed jobs waiting to become available on the queue.
+     *
+     * @param  string|null  $queue
+     * @return int
+     */
+    public function delayedCount($queue = null)
+    {
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        return $this->getConnection()->zcard($key.':delayed');
+    }
+
+    /**
+     * Get a range of the job payloads that are ready to process, in the order they will be processed.
+     *
+     * @param  string|null  $queue
+     * @param  int  $start
+     * @param  int  $stop
+     * @return array
+     */
+    public function readyPayloads($queue, $start, $stop)
+    {
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        return $this->getConnection()->lrange($key, $start, $stop) ?: [];
+    }
+
+    /**
+     * Get a range of the job payloads that are delayed, soonest available first.
+     *
+     * @param  string|null  $queue
+     * @param  int  $start
+     * @param  int  $stop
+     * @return array
+     */
+    public function delayedPayloads($queue, $start, $stop)
+    {
+        return $this->getConnection()->zrange($this->queueKey($queue).':delayed', $start, $stop) ?: [];
+    }
+
+    /**
+     * Remove the given job payload from the queue if it is still pending or delayed.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @return bool
+     */
+    public function deleteWaiting($queue, $payload)
+    {
+        $key = $this->queueKey($queue);
+
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::deleteWaiting(), 3, $key, $key.':delayed', $key.':notify', $payload
+        );
+    }
+
+    /**
+     * Move the given delayed job payload onto the queue so it is processed right away.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @return bool
+     */
+    public function performNow($queue, $payload)
+    {
+        $key = $this->queueKey($queue);
+
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::performNow(), 3, $key.':delayed', $key, $key.':notify', $payload
+        );
+    }
+
+    /**
+     * Get the Redis key of the given queue.
+     *
+     * @param  string|null  $queue
+     * @return string
+     */
+    protected function queueKey($queue)
+    {
+        return method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
     }
 
     /**
@@ -113,6 +206,46 @@ class RedisQueue extends BaseQueue
 
         $payload['id'] = $payload['uuid'];
 
+        return is_object($job) && isset($this->container)
+            ? $this->recordLocks($job, $payload, $queue)
+            : $payload;
+    }
+
+    /**
+     * Record the unique lock and debounce the given job took while being dispatched.
+     *
+     * @param  object  $job
+     * @param  array  $payload
+     * @param  string|null  $queue
+     * @return array
+     */
+    protected function recordLocks($job, array $payload, $queue)
+    {
+        $details = $this->container->make(UniqueLockDetails::class);
+
+        if ($lock = $details->forDispatch($job)) {
+            if (! is_null($record = $details->seal($lock))) {
+                $payload['uniqueLock'] = $record;
+            }
+
+            // Until the job is seen on the queue, the lock is not linked to it...
+            $this->container->make(LockIndex::class)->putUnique(
+                $lock, $payload['uuid'], $payload['displayName'] ?? null, $this->getConnectionName(),
+                Str::replaceFirst('queues:', '', $queue ?: $this->default), false
+            );
+        }
+
+        if (! empty($job->debounceOwner ?? '')) {
+            $stats = $this->container->make(LockStats::class);
+
+            $stats->recordDebounce($payload['displayName'] ?? get_class($job), 'queued');
+
+            // A debounced job is only queued without a delay when its maximum wait ran out...
+            if (($job->delay ?? null) === 0) {
+                $stats->recordDebounce($payload['displayName'] ?? get_class($job), 'forced');
+            }
+        }
+
         return $payload;
     }
 
@@ -141,7 +274,7 @@ class RedisQueue extends BaseQueue
                 $queue,
                 $delay,
                 function ($payload, $queue, $delay) {
-                    $this->event($this->getQueue($queue), new JobPending($payload));
+                    $this->event($this->getQueue($queue), new JobPending($payload, $this->secondsUntil($delay)));
 
                     return tap(parent::laterRaw($delay, $payload, $queue), function () use ($payload, $queue) {
                         $this->event($this->getQueue($queue), new JobPushed($payload));
@@ -150,7 +283,7 @@ class RedisQueue extends BaseQueue
             );
         }
 
-        $this->event($this->getQueue($queue), new JobPending($payload));
+        $this->event($this->getQueue($queue), new JobPending($payload, $this->secondsUntil($delay)));
 
         return tap(parent::laterRaw($delay, $payload, $queue), function () use ($payload, $queue) {
             $this->event($this->getQueue($queue), new JobPushed($payload));

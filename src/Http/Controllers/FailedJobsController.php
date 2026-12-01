@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Contracts\ListsJobsByState;
 use Laravel\Horizon\Contracts\TagRepository;
 
 class FailedJobsController extends Controller
@@ -45,6 +46,16 @@ class FailedJobsController extends Controller
      */
     public function index(Request $request)
     {
+        if (! $request->query('tag') && ($filters = $this->jobFilters($request)) && $this->jobs instanceof ListsJobsByState) {
+            return [
+                'jobs' => $this->jobs
+                    ->getFiltered('failed', $request->query('starting_at') ?: -1, $filters)
+                    ->map(fn ($job) => $this->decode($job))
+                    ->values(),
+                'total' => null,
+            ];
+        }
+
         $jobs = ! $request->query('tag')
             ? $this->paginate($request)
             : $this->paginateByTag($request, $request->query('tag'));
@@ -114,7 +125,7 @@ class FailedJobsController extends Controller
      */
     protected function decode($job)
     {
-        $job->payload = json_decode($job->payload);
+        $job->payload = $this->decodePayload($job->payload);
 
         $job->previous_attempts = json_decode($job->previous_attempts ?? '[]') ?: [];
 

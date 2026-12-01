@@ -13,6 +13,7 @@ trait EventMap
         Events\JobPending::class => [
             Listeners\StoreJob::class,
             Listeners\LogJobLifecycle::class.'@pending',
+            Listeners\TrackUniqueLocks::class.'@pending',
         ],
 
         Events\JobPushed::class => [
@@ -36,11 +37,16 @@ trait EventMap
             Listeners\MarkJobAsComplete::class,
             Listeners\UpdateJobMetrics::class,
             Listeners\LogJobLifecycle::class.'@completed',
+            Listeners\TrackUniqueLocks::class.'@deleted',
         ],
 
         Events\JobsMigrated::class => [
             Listeners\MarkJobsAsMigrated::class,
             Listeners\LogJobLifecycle::class.'@migrated',
+        ],
+
+        \Illuminate\Queue\Events\JobProcessing::class => [
+            Listeners\FailStoppedJob::class,
         ],
 
         \Illuminate\Queue\Events\JobExceptionOccurred::class => [
@@ -62,9 +68,18 @@ trait EventMap
             Listeners\LogJobLifecycle::class.'@failedOver',
         ],
 
+        \Illuminate\Queue\Events\JobDebounced::class => [
+            Listeners\RecordDebouncedJob::class,
+        ],
+
+        \Illuminate\Queue\Events\UniqueJobSkipped::class => [
+            Listeners\RecordSkippedDispatch::class,
+        ],
+
         \Illuminate\Queue\Events\JobFailed::class => [
             Listeners\ForgetJobTimer::class,
             Listeners\MarshalFailedEvent::class,
+            Listeners\ReleaseStrandedUniqueLock::class,
         ],
 
         Events\JobFailed::class => [
@@ -83,6 +98,7 @@ trait EventMap
             Listeners\MonitorMasterSupervisorMemory::class,
             Listeners\RecordTrends::class,
             Listeners\SampleInsights::class.'@master',
+            Listeners\VerifyLockIndex::class,
         ],
 
         Events\SupervisorLooped::class => [

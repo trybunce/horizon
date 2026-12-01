@@ -113,6 +113,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Release Stranded Unique Locks
+    |--------------------------------------------------------------------------
+    |
+    | A job that is unique until processing keeps its lock when it fails
+    | before it runs, such as when it is picked up after its retryUntil.
+    | When enabled, Horizon releases the lock if the job still owns it.
+    |
+    */
+
+    'release_stranded_unique_locks' => env('HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Lock Insights
+    |--------------------------------------------------------------------------
+    |
+    | Horizon keeps track of the unique locks held by dispatched jobs and of
+    | the dispatches that were skipped because a lock was held, which are
+    | shown on the Locks & Limits screen. Disable this to store nothing.
+    |
+    */
+
+    'lock_insights' => env('HORIZON_LOCK_INSIGHTS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |
@@ -135,6 +161,10 @@ return [
     | persist the recent and failed jobs. Typically, recent jobs are kept
     | for one hour while all failed jobs are stored for an entire week.
     |
+    | The "reserved" and "delayed" values limit how long a job may stay in
+    | the in progress and delayed views after it was reserved or should
+    | have become available, so jobs lost by crashed workers age out.
+    |
     */
 
     'trim' => [
@@ -144,7 +174,23 @@ return [
         'recent_failed' => 10080,
         'failed' => 10080,
         'monitored' => 10080,
+        'reserved' => 10080,
+        'delayed' => 10080,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Stopped Job Expiration
+    |--------------------------------------------------------------------------
+    |
+    | When a running job is stopped from the dashboard, its worker is killed
+    | and Redis later moves the job back onto its queue. Horizon remembers
+    | stopped jobs for this many minutes so that copy fails at once. Keep
+    | this above the connection's "retry_after" and longest job timeout.
+    |
+    */
+
+    'cancel_expires' => 60,
 
     /*
     |--------------------------------------------------------------------------
