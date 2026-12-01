@@ -452,6 +452,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | MCP Server
+    |--------------------------------------------------------------------------
+    |
+    | When the laravel/mcp package is installed, Horizon registers a read-only
+    | MCP server that AI agents start with "php artisan mcp:start horizon".
+    | Its tools report on queues, workers, jobs, metrics, trends and batches.
+    |
+    | Job payloads are never returned, only the masked job arguments and a
+    | few limits such as tries and timeout. Exceptions are cut to the given
+    | number of characters unless the agent asks for the full stack trace.
+    |
+    */
+
+    'mcp' => [
+        'enabled' => env('HORIZON_MCP_ENABLED', true),
+        'exception_length' => 4000,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Fast Termination
     |--------------------------------------------------------------------------
     |

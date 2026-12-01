@@ -8,6 +8,8 @@ use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Horizon\Connectors\RedisConnector;
+use Laravel\Horizon\Mcp\HorizonServer;
+use Laravel\Mcp\Server\Registrar;
 use Laravel\Sentinel\Http\Middleware\SentinelMiddleware;
 
 class HorizonServiceProvider extends ServiceProvider
@@ -29,6 +31,7 @@ class HorizonServiceProvider extends ServiceProvider
         $this->normalizeConfig();
         $this->registerEvents();
         $this->registerRoutes();
+        $this->registerMcpServer();
         $this->registerResources();
         $this->offerPublishing();
         $this->registerCommands();
@@ -112,6 +115,30 @@ class HorizonServiceProvider extends ServiceProvider
             Route::get('/'.trim($path, '/'), [Http\Controllers\PrometheusController::class, 'index'])
                 ->name('horizon.prometheus');
         });
+    }
+
+    /**
+     * Register the read-only MCP server, if the laravel/mcp package is installed and it is enabled.
+     *
+     * @return void
+     */
+    protected function registerMcpServer()
+    {
+        if (! $this->mcpServerEnabled()) {
+            return;
+        }
+
+        $this->app->make(Registrar::class)->local('horizon', HorizonServer::class);
+    }
+
+    /**
+     * Determine if the MCP server should be registered.
+     *
+     * @return bool
+     */
+    protected function mcpServerEnabled()
+    {
+        return class_exists(Registrar::class) && config('horizon.mcp.enabled', true);
     }
 
     /**

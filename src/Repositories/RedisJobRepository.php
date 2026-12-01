@@ -324,7 +324,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      *
      * @param  string  $type  "reserved", "delayed", "pending", "completed", "silenced" or "failed"
      * @param  string|int|null  $afterIndex
-     * @param  array  $filters  "name", "queue" and / or "delay_type"
+     * @param  array  $filters  "name", "queue", "tag" and / or "delay_type"
      * @return \Illuminate\Support\Collection
      *
      * @throws \InvalidArgumentException
@@ -446,7 +446,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      * Determine if the given job matches the given filters.
      *
      * @param  object  $job
-     * @param  array{queue?: string, name?: \Laravel\Horizon\JobSearch, delay_type?: string}  $filters
+     * @param  array{queue?: string, name?: \Laravel\Horizon\JobSearch, delay_type?: string, tag?: string}  $filters
      * @return bool
      */
     protected function matchesFilters($job, array $filters)
@@ -461,6 +461,11 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         }
 
         if (isset($filters['delay_type']) && $job->delay_type !== $filters['delay_type']) {
+            return false;
+        }
+
+        if (isset($filters['tag']) &&
+            ! in_array($filters['tag'], (array) (json_decode((string) $job->payload, true)['tags'] ?? []), true)) {
             return false;
         }
 

@@ -39,7 +39,7 @@ interface ListsJobsByState
      *
      * @param  string  $type  "reserved", "delayed", "pending", "completed", "silenced" or "failed"
      * @param  string|int|null  $afterIndex
-     * @param  array  $filters  "name", "queue" and / or "delay_type"
+     * @param  array  $filters  "name", "queue", "tag" and / or "delay_type"
      * @return \Illuminate\Support\Collection
      */
     public function getFiltered($type, $afterIndex = null, array $filters = []);
