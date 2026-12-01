@@ -20,6 +20,9 @@
                 lastRequest: 0,
                 now: Date.now() / 1000,
                 clock: null,
+                busyJobs: [],
+                stoppingJobs: [],
+                emptying: false,
             };
         },
 
@@ -95,6 +98,22 @@
                 const tab = this.tabs.find(tab => tab.type === this.type);
 
                 return tab ? tab.label : this.upperFirst(this.type || '');
+            },
+
+
+            /**
+             * Determine if the jobs of the current type have actions.
+             */
+            hasActions() {
+                return ['reserved', 'pending', 'scheduled', 'retries'].includes(this.type);
+            },
+
+
+            /**
+             * The connection of the queue the jobs are scoped to.
+             */
+            queueConnection() {
+                return this.$route.query.connection || Horizon.default_connection;
             },
 
 
@@ -283,6 +302,84 @@
 
 
             /**
+             * Delete the given pending or delayed job.
+             */
+            deleteJob(job) {
+                this.confirmAction('Are you sure you want to delete this job?', () => {
+                    this.runJobAction(job, () => this.$http.delete(Horizon.basePath + '/api/jobs/' + encodeURIComponent(job.id)), () => this.removeJob(job));
+                });
+            },
+
+
+            /**
+             * Move the given delayed job onto its queue right away.
+             */
+            performJob(job) {
+                this.runJobAction(job, () => this.$http.post(Horizon.basePath + '/api/jobs/perform/' + encodeURIComponent(job.id)), () => this.removeJob(job));
+            },
+
+
+            /**
+             * Stop the given running job.
+             */
+            stopJob(job) {
+                this.confirmAction('Are you sure you want to stop this job? Its worker will be killed and the job will be marked as failed.', () => {
+                    this.runJobAction(job, () => this.$http.post(Horizon.basePath + '/api/jobs/stop/' + encodeURIComponent(job.id)), () => this.stoppingJobs.push(job.id));
+                });
+            },
+
+
+            /**
+             * Send the given request for the given job and run the callback when it succeeds.
+             */
+            runJobAction(job, request, succeeded) {
+                this.busyJobs.push(job.id);
+
+                request()
+                    .then(() => succeeded())
+                    .catch(error => this.showRequestError(error))
+                    .finally(() => {
+                        this.busyJobs = this.busyJobs.filter(id => id !== job.id);
+                    });
+            },
+
+
+            /**
+             * Remove the given job from the list.
+             */
+            removeJob(job) {
+                this.jobs = this.jobs.filter(entry => entry.id !== job.id);
+
+                if (this.total) {
+                    this.total -= 1;
+                }
+            },
+
+
+            /**
+             * Delete all of the pending and delayed jobs of the queue.
+             */
+            emptyQueue() {
+                this.confirmAction('Are you sure you want to delete all pending and delayed jobs on the "' + this.queue + '" queue?', () => {
+                    this.emptying = true;
+
+                    this.$http.delete(Horizon.basePath + '/api/queues/' + encodeURIComponent(this.queueConnection) + '/' + encodeURIComponent(this.queue))
+                        .then(response => {
+                            this.showAlert('success', 'Deleted ' + response.data.deleted + ' jobs from the "' + this.queue + '" queue.');
+
+                            this.resetPagination();
+
+                            this.loadJobs();
+                        })
+                        .catch(error => this.showRequestError(error))
+                        .finally(() => {
+                            this.emptying = false;
+                        });
+                });
+            },
+
+
+            /**
              * Update the page title.
              */
             updatePageTitle() {
@@ -302,14 +399,20 @@
                 <h2 class="h6 m-0" v-else-if="type == 'silenced'">Silenced Jobs</h2>
                 <h2 class="h6 m-0" v-else>Jobs</h2>
 
-                <div class="form-control-with-icon">
-                    <div class="icon-wrapper">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
-                            <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
-                        </svg>
-                    </div>
+                <div class="d-flex align-items-center">
+                    <button v-if="queue" class="btn btn-danger btn-sm me-3 text-nowrap" :disabled="emptying" @click="emptyQueue">
+                        Empty Queue
+                    </button>
 
-                    <input type="text" class="form-control w-100" v-model="nameSearchPhrase" placeholder="Search Job Name">
+                    <div class="form-control-with-icon">
+                        <div class="icon-wrapper">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
+                                <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+                            </svg>
+                        </div>
+
+                        <input type="text" class="form-control w-100" v-model="nameSearchPhrase" placeholder="Search Job Name">
+                    </div>
                 </div>
             </div>
 
@@ -356,6 +459,7 @@
                         <th v-if="type=='completed' || type=='silenced'">Completed</th>
                         <th v-if="type=='completed' || type=='silenced'" class="text-end">Runtime</th>
                         <th v-if="type=='failed'" class="text-end">Failed</th>
+                        <th v-if="hasActions"></th>
                     </tr>
                 </thead>
 
@@ -368,7 +472,12 @@
                         </td>
                     </tr>
 
-                    <component v-for="job in jobs" :key="job.id" :job="job" :now="now" is="job-row">
+                    <component v-for="job in jobs" :key="job.id" :job="job" :now="now" is="job-row"
+                               :busy="busyJobs.includes(job.id)"
+                               :stopping="stoppingJobs.includes(job.id)"
+                               @delete="deleteJob"
+                               @perform="performJob"
+                               @stop="stopJob">
                     </component>
                 </tbody>
             </table>

@@ -5,9 +5,25 @@
                 <h2 class="h6 m-0" v-if="!ready">Job Preview</h2>
                 <h2 class="h6 m-0" v-if="ready">{{job.name}}</h2>
 
-                <a data-bs-toggle="collapse" href="#collapseDetails" role="button">
-                    Collapse
-                </a>
+                <div class="d-flex align-items-center">
+                    <span v-if="ready && stopping" class="text-muted me-3">Stopping...</span>
+
+                    <button v-if="ready && canStop" class="btn btn-danger btn-sm me-3" :disabled="busy" @click="stopJob">
+                        Stop
+                    </button>
+
+                    <button v-if="ready && canPerform" class="btn btn-secondary btn-sm me-2" :disabled="busy" @click="performJob">
+                        Perform Now
+                    </button>
+
+                    <button v-if="ready && canDelete" class="btn btn-danger btn-sm me-3" :disabled="busy" @click="deleteJob">
+                        Delete
+                    </button>
+
+                    <a data-bs-toggle="collapse" href="#collapseDetails" role="button">
+                        Collapse
+                    </a>
+                </div>
             </div>
 
             <div v-if="!ready" class="d-flex align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
@@ -104,11 +120,36 @@
         data() {
             return {
                 ready: false,
-                job: {}
+                job: {},
+                busy: false,
+                performed: false,
+                stopping: false,
             };
         },
 
         computed: {
+            /**
+             * Determine if the job can be stopped.
+             */
+            canStop() {
+                return this.job.status == 'reserved' && !this.stopping;
+            },
+
+            /**
+             * Determine if the job can be deleted.
+             */
+            canDelete() {
+                return this.job.status == 'pending';
+            },
+
+            /**
+             * Determine if the job can be moved onto its queue right away.
+             */
+            canPerform() {
+                return this.job.status == 'pending' && !this.performed
+                    && parseInt(this.job.available_at) > Date.now() / 1000;
+            },
+
             unserialized() {
                 return phpunserialize(this.job.payload.data.command);
             },
@@ -174,6 +215,50 @@
 
                         this.ready = true;
                     });
+            },
+
+            /**
+             * Delete the job.
+             */
+            deleteJob() {
+                this.confirmAction('Are you sure you want to delete this job?', () => {
+                    this.busy = true;
+
+                    this.$http.delete(Horizon.basePath + '/api/jobs/' + encodeURIComponent(this.job.id))
+                        .then(() => this.$router.push({ name: 'jobs', params: { type: this.$route.params.type } }))
+                        .catch(error => this.showRequestError(error))
+                        .finally(() => this.busy = false);
+                });
+            },
+
+            /**
+             * Move the delayed job onto its queue right away.
+             */
+            performJob() {
+                this.busy = true;
+
+                this.$http.post(Horizon.basePath + '/api/jobs/perform/' + encodeURIComponent(this.job.id))
+                    .then(() => {
+                        this.performed = true;
+
+                        this.loadJob(this.job.id);
+                    })
+                    .catch(error => this.showRequestError(error))
+                    .finally(() => this.busy = false);
+            },
+
+            /**
+             * Stop the running job.
+             */
+            stopJob() {
+                this.confirmAction('Are you sure you want to stop this job? Its worker will be killed and the job will be marked as failed.', () => {
+                    this.busy = true;
+
+                    this.$http.post(Horizon.basePath + '/api/jobs/stop/' + encodeURIComponent(this.job.id))
+                        .then(() => this.stopping = true)
+                        .catch(error => this.showRequestError(error))
+                        .finally(() => this.busy = false);
+                });
             },
 
             /**

@@ -55,6 +55,22 @@
         <td v-if="$route.params.type=='completed' || $route.params.type=='silenced'" class="table-fit text-end text-muted">
             <span>{{ job.completed_at ? (job.completed_at - job.reserved_at).toFixed(2)+'s' : '-' }}</span>
         </td>
+
+        <td v-if="canStop || canPerform || canDelete" class="table-fit text-end">
+            <span v-if="stopping" class="text-muted">Stopping...</span>
+
+            <button v-else-if="canStop" class="btn btn-danger btn-sm" :disabled="busy" @click="$emit('stop', job)">
+                Stop
+            </button>
+
+            <button v-if="canPerform" class="btn btn-secondary btn-sm" :disabled="busy" @click="$emit('perform', job)">
+                Perform Now
+            </button>
+
+            <button v-if="canDelete" class="btn btn-danger btn-sm ms-1" :disabled="busy" @click="$emit('delete', job)">
+                Delete
+            </button>
+        </td>
     </tr>
 </template>
 
@@ -72,8 +88,20 @@
             now: {
                 type: Number,
                 default: () => Date.now() / 1000
+            },
+
+            busy: {
+                type: Boolean,
+                default: false
+            },
+
+            stopping: {
+                type: Boolean,
+                default: false
             }
         },
+
+        emits: ['delete', 'perform', 'stop'],
 
         methods: {
             /**
@@ -89,6 +117,30 @@
         },
 
         computed: {
+            /**
+             * Determine if the job can be stopped.
+             */
+            canStop() {
+                return this.$route.params.type == 'reserved';
+            },
+
+
+            /**
+             * Determine if the job can be moved onto its queue right away.
+             */
+            canPerform() {
+                return this.$route.params.type == 'scheduled' || this.$route.params.type == 'retries';
+            },
+
+
+            /**
+             * Determine if the job can be deleted.
+             */
+            canDelete() {
+                return ['pending', 'scheduled', 'retries'].includes(this.$route.params.type);
+            },
+
+
             /**
              * The route of the job's detail screen.
              */
