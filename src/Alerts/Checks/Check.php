@@ -2,7 +2,11 @@
 
 namespace Laravel\Horizon\Alerts\Checks;
 
+use Carbon\CarbonImmutable;
 use Laravel\Horizon\Alerts\Alert;
+use Laravel\Horizon\Alerts\AlertEvents;
+use Laravel\Horizon\Alerts\CounterHistory;
+use Laravel\Horizon\Alerts\Fleet;
 
 abstract class Check
 {
@@ -110,6 +114,57 @@ abstract class Check
             $this->slug().':'.$subject, $this->slug(), $this->setting('severity', $this->defaultSeverity()),
             $title, $summary, $context, $url
         );
+    }
+
+    /**
+     * Get the fleet inspector.
+     *
+     * @return \Laravel\Horizon\Alerts\Fleet
+     */
+    protected function fleet()
+    {
+        return app(Fleet::class);
+    }
+
+    /**
+     * Get the counter history.
+     *
+     * @return \Laravel\Horizon\Alerts\CounterHistory
+     */
+    protected function counters()
+    {
+        return app(CounterHistory::class);
+    }
+
+    /**
+     * Get the events recorded for the checks.
+     *
+     * @return \Laravel\Horizon\Alerts\AlertEvents
+     */
+    protected function events()
+    {
+        return app(AlertEvents::class);
+    }
+
+    /**
+     * Get the current time as a UNIX timestamp.
+     *
+     * @return int
+     */
+    protected function now()
+    {
+        return CarbonImmutable::now()->getTimestamp();
+    }
+
+    /**
+     * Get the number of seconds as text, such as "90s".
+     *
+     * @param  int|float  $seconds
+     * @return string
+     */
+    protected function seconds($seconds)
+    {
+        return (is_float($seconds) && floor($seconds) != $seconds ? round($seconds, 2) : (int) $seconds).'s';
     }
 
     /**

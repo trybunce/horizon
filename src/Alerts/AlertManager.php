@@ -16,7 +16,19 @@ class AlertManager
      *
      * @var array<int, class-string<\Laravel\Horizon\Alerts\Checks\Check>>
      */
-    public static $checks = [];
+    public static $checks = [
+        Checks\HorizonDown::class,
+        Checks\QueueWait::class,
+        Checks\QueueStalled::class,
+        Checks\QueueNotDraining::class,
+        Checks\QueuePaused::class,
+        Checks\FailureRate::class,
+        Checks\Misconfiguration::class,
+        Checks\UnservedQueue::class,
+        Checks\SupervisorOutOfMemory::class,
+        Checks\MasterOutOfMemory::class,
+        Checks\ProcessLaunchFailed::class,
+    ];
 
     /**
      * The number of seconds an undelivered recovery is retried before it is given up.
@@ -71,6 +83,39 @@ class AlertManager
     public static function enabled()
     {
         return (bool) config('horizon.alerts.enabled', false);
+    }
+
+    /**
+     * Determine if job repositories should record the queues jobs are pushed to.
+     *
+     * The unserved_queue check reads them, and memory_restarts names the jobs of a queue with them.
+     *
+     * @return bool
+     */
+    public static function recordsPushedQueues()
+    {
+        return static::enabled() && (
+            config('horizon.alerts.checks.unserved_queue.enabled', true) ||
+            config('horizon.alerts.checks.memory_restarts.enabled', true)
+        );
+    }
+
+    /**
+     * Determine if the queue_wait check covers the given pool, so Horizon's own long wait notification stands down.
+     *
+     * @param  string  $connection
+     * @param  string  $pool
+     * @return bool
+     */
+    public function coversLongWait($connection, $pool)
+    {
+        if (! static::enabled()) {
+            return false;
+        }
+
+        $check = $this->checks()['queue_wait'] ?? null;
+
+        return $check instanceof Checks\QueueWait && $check->setting('enabled') && $check->covers($connection, $pool);
     }
 
     /**

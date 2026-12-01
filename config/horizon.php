@@ -322,6 +322,18 @@ return [
     | which extend Laravel\Horizon\Alerts\Checks\Check, using the method
     | Horizon::alertCheck(MyCheck::class) in a service provider's boot.
     |
+    | The "queues" overrides are keyed by queue or pool (comma-joined queues
+    | of a supervisor that does not balance them), with or without their
+    | connection. An entry for a queue beats one for its pool, otherwise
+    | the lowest threshold wins. An integer 0 turns an entry off, while
+    | the string "0" from env() is a threshold of 0. queue_wait reads
+    | "waits" above by pool key when no override applies, and while it
+    | covers a pool, LongWaitDetected notifications stand down for it.
+    |
+    | horizon_down only runs from "php artisan horizon:check", which you
+    | should schedule every minute; it exits non-zero while any check is
+    | unhappy, so it may also serve as a health probe.
+    |
     */
 
     'alerts' => [
@@ -339,7 +351,28 @@ return [
         'cooldown' => 900,
         'suppress_after_deploy' => 300,
         'history' => 200,
-        'checks' => [],
+        'checks' => [
+            'horizon_down' => ['enabled' => true, 'for' => 120],
+            'queue_wait' => ['enabled' => true, 'for' => 60, 'threshold' => 60, 'queues' => []],
+            'queue_stalled' => ['enabled' => true, 'for' => 300],
+            'queue_not_draining' => ['enabled' => true, 'for' => 300, 'threshold' => 900, 'window' => 600, 'queues' => []],
+            'queue_paused' => ['enabled' => true, 'for' => 900],
+            'failure_rate' => [
+                'enabled' => true,
+                'threshold' => 10,
+                'window' => 300,
+                'per' => 'queue', // or "job"
+                'mode' => 'count', // or "percent"
+                'min_jobs' => 20,
+                'queues' => [],
+                'jobs' => [],
+            ],
+            'misconfiguration' => ['enabled' => true, 'cooldown' => 86400],
+            'unserved_queue' => ['enabled' => true, 'for' => 300, 'ignore' => []],
+            'supervisor_out_of_memory' => ['enabled' => true],
+            'master_out_of_memory' => ['enabled' => true],
+            'process_launch_failed' => ['enabled' => true],
+        ],
     ],
 
     /*

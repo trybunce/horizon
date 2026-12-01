@@ -9,14 +9,16 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Laravel\Horizon\Alerts\AlertManager;
 use Laravel\Horizon\Contracts\CountsFailedJobsByQueue;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\ListsJobsByState;
+use Laravel\Horizon\Contracts\RecordsPushedQueues;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\LuaScripts;
 use Laravel\Horizon\MasterSupervisor;
 
-class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, ListsJobsByState
+class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, ListsJobsByState, RecordsPushedQueues
 {
     use UsesClusterAwarePipeline;
 
@@ -605,7 +607,44 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
             $pipe->expireat(
                 $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
             );
+
+            if (AlertManager::recordsPushedQueues()) {
+                $pipe->zadd('alerts:pushed', CarbonImmutable::now()->getTimestamp(), json_encode([
+                    $connection, $queue, $payload->decoded['displayName'] ?? null,
+                ]));
+            }
         });
+    }
+
+    /**
+     * Get the queues jobs were pushed to since the given time, keyed by "connection:queue", with the job classes pushed.
+     *
+     * Queues no job was pushed to for a day are forgotten.
+     *
+     * @param  int  $since
+     * @return array<string, array<int, string>>
+     */
+    public function pushedQueues($since)
+    {
+        $this->connection()->zremrangebyscore('alerts:pushed', '-inf', '('.(CarbonImmutable::now()->getTimestamp() - 86400));
+
+        $queues = [];
+
+        foreach ($this->connection()->zrangebyscore('alerts:pushed', (int) $since, '+inf') ?: [] as $member) {
+            [$connection, $queue, $job] = array_pad((array) json_decode($member, true), 3, null);
+
+            if (is_string($connection) && is_string($queue)) {
+                $queues[$connection.':'.$queue] ??= [];
+
+                if (is_string($job) && ! in_array($job, $queues[$connection.':'.$queue], true)) {
+                    $queues[$connection.':'.$queue][] = $job;
+                }
+            }
+        }
+
+        ksort($queues);
+
+        return $queues;
     }
 
     /**

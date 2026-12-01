@@ -113,6 +113,18 @@ trait EventMap
             Listeners\StartAlertQuietWindow::class,
         ],
 
+        Events\SupervisorOutOfMemory::class => [
+            Listeners\RecordAlertEvent::class.'@supervisorOutOfMemory',
+        ],
+
+        Events\MasterSupervisorOutOfMemory::class => [
+            Listeners\RecordAlertEvent::class.'@masterOutOfMemory',
+        ],
+
+        Events\UnableToLaunchProcess::class => [
+            Listeners\RecordAlertEvent::class.'@processLaunchFailed',
+        ],
+
         \Illuminate\Queue\Events\WorkerStopping::class => [
             Listeners\RecordWorkerRestart::class.'@stopping',
         ],
