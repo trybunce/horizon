@@ -48,6 +48,13 @@ class Horizon
     public static $email;
 
     /**
+     * The custom alert checks.
+     *
+     * @var array<int, class-string<\Laravel\Horizon\Alerts\Checks\Check>>
+     */
+    public static $alertChecks = [];
+
+    /**
      * Indicates if Horizon should use the dark theme.
      *
      * @deprecated
@@ -295,6 +302,21 @@ class Horizon
     public static function routeSmsNotificationsTo($number)
     {
         static::$smsNumber = $number;
+
+        return new static;
+    }
+
+    /**
+     * Register a custom alert check, which runs with the built-in checks.
+     *
+     * @param  class-string<\Laravel\Horizon\Alerts\Checks\Check>  $check
+     * @return static
+     */
+    public static function alertCheck($check)
+    {
+        if (! in_array($check, static::$alertChecks, true)) {
+            static::$alertChecks[] = $check;
+        }
 
         return new static;
     }

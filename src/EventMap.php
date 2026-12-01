@@ -106,6 +106,11 @@ trait EventMap
             Listeners\MonitorSupervisorMemory::class,
             Listeners\MonitorWaitTimes::class,
             Listeners\SampleInsights::class,
+            Listeners\RunAlertChecks::class,
+        ],
+
+        Events\MasterSupervisorDeployed::class => [
+            Listeners\StartAlertQuietWindow::class,
         ],
 
         \Illuminate\Queue\Events\WorkerStopping::class => [

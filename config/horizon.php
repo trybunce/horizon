@@ -299,6 +299,37 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Alerts
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, a live supervisor runs the checks below once per interval
+    | (in seconds) across the fleet under a Redis lock. An alert is sent once
+    | its condition held for the check's "for" seconds, then repeated with
+    | "Still firing" at most once per cooldown (0 sends it once). When the
+    | condition clears, a recovery goes out saying how long it lasted.
+    |
+    | After a deploy, notifications are held back for "suppress_after_deploy"
+    | seconds. The checks and their timers keep running, so what still fires
+    | when the quiet window ends is sent then. Recoveries are never held.
+    |
+    | Every check accepts "enabled", "for", "threshold", "window", "severity"
+    | (critical, warning or info) and "cooldown". Register your own checks,
+    | which extend Laravel\Horizon\Alerts\Checks\Check, using the method
+    | Horizon::alertCheck(MyCheck::class) in a service provider's boot.
+    |
+    */
+
+    'alerts' => [
+        'enabled' => env('HORIZON_ALERTS', false),
+        'interval' => 60,
+        'cooldown' => 900,
+        'suppress_after_deploy' => 300,
+        'history' => 200,
+        'checks' => [],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Fast Termination
     |--------------------------------------------------------------------------
     |
