@@ -30,7 +30,8 @@ class WorkCommand extends BaseWorkCommand
                             {--supervisor= : The name of the supervisor the worker belongs to}
                             {--timeout=60 : The number of seconds a child process can run}
                             {--tries=0 : Number of times to attempt a job before logging it failed}
-                            {--json : Output the queue worker information as JSON}';
+                            {--json : Output the queue worker information as JSON}
+                            {--weights= : The weight of each queue, such as "high:3,default:1"}';
 
     /**
      * Indicates whether the command should be shown in the Artisan command list.

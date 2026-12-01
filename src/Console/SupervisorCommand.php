@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Console;
 
 use Exception;
 use Illuminate\Console\Command;
+use Laravel\Horizon\QueueCommandString;
 use Laravel\Horizon\SupervisorFactory;
 use Laravel\Horizon\SupervisorOptions;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -40,7 +41,8 @@ class SupervisorCommand extends Command
                             {--workers-name=default : The name that should be assigned to the workers}
                             {--parent-id=0 : The parent process ID}
                             {--rest=0 : Number of seconds to rest between jobs}
-                            {--json : Output the queue worker information as JSON}';
+                            {--json : Output the queue worker information as JSON}
+                            {--weights= : The weight of each queue, such as "high:3,default:1"}';
 
     /**
      * The console command description.
@@ -142,7 +144,8 @@ class SupervisorCommand extends Command
             $this->option('parent-id'),
             $this->option('rest'),
             $autoScalingStrategy,
-            $this->option('json')
+            $this->option('json'),
+            QueueCommandString::parseWeights($this->option('weights'))
         );
     }
 
