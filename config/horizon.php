@@ -158,8 +158,10 @@ return [
     |--------------------------------------------------------------------------
     |
     | Horizon stores a short summary of each job's arguments when the job is
-    | dispatched so they may be shown and searched in the dashboard. Every
-    | argument whose name contains a "hidden" value is masked at any depth.
+    | dispatched so they may be shown and searched in the dashboard. Only
+    | public properties of objects nested inside a job are ever captured.
+    | Any argument whose name contains a "hidden" value, ignoring case and
+    | separators, is masked at any depth. This list replaces the default.
     | The limits keep the stored summary small. Use zero for no limit.
     |
     */
@@ -169,7 +171,8 @@ return [
 
         'hidden' => [
             'password', 'secret', 'token', 'api_key', 'apikey', 'authorization',
-            'credit_card', 'card_number', 'cvv', 'private_key',
+            'credit_card', 'card_number', 'cvv', 'private_key', 'pass', 'pwd',
+            'credential', 'bearer', 'cookie', 'session', 'auth', 'access_key', 'signing_key',
         ],
 
         'ignored' => [

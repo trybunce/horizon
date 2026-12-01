@@ -40,7 +40,8 @@ class JobArguments
      */
     public static $defaultHidden = [
         'password', 'secret', 'token', 'api_key', 'apikey', 'authorization',
-        'credit_card', 'card_number', 'cvv', 'private_key',
+        'credit_card', 'card_number', 'cvv', 'private_key', 'pass', 'pwd',
+        'credential', 'bearer', 'cookie', 'session', 'auth', 'access_key', 'signing_key',
     ];
 
     /**
@@ -195,13 +196,14 @@ class JobArguments
     }
 
     /**
-     * Get the property values of the given object, keyed by name.
+     * Get the property values of the given job object, keyed by name.
+     *
+     * Every visibility is read, as these properties are serialized into the job payload.
      *
      * @param  object  $object
-     * @param  bool  $nested
      * @return array
      */
-    protected function properties($object, $nested = false)
+    protected function properties($object)
     {
         $properties = [];
         $seen = [];
@@ -215,11 +217,37 @@ class JobArguments
 
                 $seen[$name] = true;
 
-                if ($property->isInitialized($object) && ($nested || ! $this->isQueueProperty($property))) {
+                if ($property->isInitialized($object) && ! $this->isQueueProperty($property)) {
                     $properties[$name] = $property->getValue($object);
                 }
             }
         } while ($class = $class->getParentClass());
+
+        return $properties;
+    }
+
+    /**
+     * Get the public property values of the given nested object, keyed by name.
+     *
+     * Private, protected and hooked properties are never read, as nested objects such as
+     * HTTP clients may keep credentials in them under names the hidden list does not cover.
+     *
+     * @param  object  $object
+     * @return array
+     */
+    protected function publicProperties($object)
+    {
+        $properties = [];
+
+        foreach ((new ReflectionObject($object))->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            if ($property->isStatic() ||
+                (method_exists($property, 'hasHooks') && $property->hasHooks()) ||
+                ! $property->isInitialized($object)) {
+                continue;
+            }
+
+            $properties[$property->getName()] = $property->getValue($object);
+        }
 
         return $properties;
     }
@@ -287,9 +315,11 @@ class JobArguments
         $this->capturing[$id] = true;
 
         try {
-            return $this->normalizeArray(
-                $value instanceof Collection ? $value->all() : $this->properties($value, true), $depth
-            );
+            $items = $value instanceof Collection ? $value->all() : $this->publicProperties($value);
+
+            return $items === [] && ! $value instanceof Collection
+                ? ['class' => get_class($value)]
+                : $this->normalizeArray($items, $depth);
         } finally {
             unset($this->capturing[$id]);
         }

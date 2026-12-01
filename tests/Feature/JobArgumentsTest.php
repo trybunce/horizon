@@ -52,7 +52,7 @@ class JobArgumentsTest extends IntegrationTest
                 ],
             ],
             'Authorization' => ['scheme' => 'Bearer', 'value' => 'x'],
-            'pass' => 'visible',
+            'note' => 'visible',
         ]);
 
         $this->assertSame([
@@ -67,7 +67,7 @@ class JobArgumentsTest extends IntegrationTest
                 ],
             ],
             'Authorization' => '[hidden]',
-            'pass' => 'visible',
+            'note' => 'visible',
         ], $arguments);
     }
 
@@ -80,8 +80,44 @@ class JobArgumentsTest extends IntegrationTest
         $this->assertTrue($arguments->isHidden('x-api-key'));
         $this->assertTrue($arguments->isHidden('Credit-Card'));
         $this->assertTrue($arguments->isHidden("pass\xffword"));
-        $this->assertFalse($arguments->isHidden('passport'));
+        $this->assertFalse($arguments->isHidden('invoice'));
+        $this->assertFalse($arguments->isHidden('monkey'));
+        $this->assertFalse($arguments->isHidden('keyword'));
         $this->assertFalse($arguments->isHidden(0));
+    }
+
+    public function test_default_hidden_list_covers_common_credential_names()
+    {
+        $arguments = new JobArguments;
+
+        foreach ([
+            'passphrase', 'dbPwd', 'awsCredentials', 'bearerValue', 'cookieJar',
+            'sessionId', 'basicAuth', 'accessKeyId', 'webhookSigningKey',
+        ] as $name) {
+            $this->assertTrue($arguments->isHidden($name), $name);
+        }
+    }
+
+    public function test_nested_objects_never_expose_private_or_protected_properties()
+    {
+        $id = Queue::push(new Jobs\JobWithArguments(new Jobs\FakeApiClient, 10, 'secret'));
+
+        $stored = app(JobRepository::class)->getJobs([$id])->first()->arguments;
+
+        $this->assertStringNotContainsString('abc', $stored);
+        $this->assertStringNotContainsString('api.example.com', $stored);
+        $this->assertSame(['class' => Jobs\FakeApiClient::class], json_decode($stored, true)['invoice']);
+    }
+
+    public function test_public_properties_of_nested_objects_are_captured_and_masked()
+    {
+        $this->assertSame([
+            'customer' => [
+                'name' => 'Ada',
+                'sessionId' => '[hidden]',
+                'client' => ['class' => Jobs\FakeApiClient::class],
+            ],
+        ], JobArguments::for((object) ['customer' => new Jobs\FakeCustomerData]));
     }
 
     public function test_custom_hidden_list_replaces_the_default_list()
