@@ -116,6 +116,8 @@ class FailedJobsController extends Controller
     {
         $job->payload = json_decode($job->payload);
 
+        $job->arguments = json_decode($job->arguments ?? '');
+
         $job->exception = mb_convert_encoding($job->exception, 'UTF-8');
 
         $job->context = json_decode($job->context ?? '');

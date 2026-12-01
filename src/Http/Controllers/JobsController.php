@@ -50,6 +50,8 @@ class JobsController extends Controller
     {
         $job->payload = json_decode($job->payload);
 
+        $job->arguments = json_decode($job->arguments ?? '');
+
         return $job;
     }
 }

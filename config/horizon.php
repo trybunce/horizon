@@ -141,6 +141,36 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Job Arguments
+    |--------------------------------------------------------------------------
+    |
+    | Horizon stores a short summary of each job's arguments when the job is
+    | dispatched so they may be shown and searched in the dashboard. Every
+    | argument whose name contains a "hidden" value is masked at any depth.
+    | The limits keep the stored summary small. Use zero for no limit.
+    |
+    */
+
+    'job_arguments' => [
+        'enabled' => env('HORIZON_JOB_ARGUMENTS', true),
+
+        'hidden' => [
+            'password', 'secret', 'token', 'api_key', 'apikey', 'authorization',
+            'credit_card', 'card_number', 'cvv', 'private_key',
+        ],
+
+        'ignored' => [
+            // 'logger',
+        ],
+
+        'max_depth' => 4,
+        'max_items' => 25,
+        'max_string' => 200,
+        'max_length' => 4096,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Metrics
     |--------------------------------------------------------------------------
     |

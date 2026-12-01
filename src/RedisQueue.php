@@ -23,6 +23,13 @@ class RedisQueue extends BaseQueue
     protected $lastPushed;
 
     /**
+     * The arguments of the job that is about to be pushed via the "push" method.
+     *
+     * @var array|null
+     */
+    protected $lastPushedArguments;
+
+    /**
      * Get the number of queue jobs that are ready to process.
      *
      * @param  string|null  $queue
@@ -55,6 +62,7 @@ class RedisQueue extends BaseQueue
             null,
             function ($payload, $queue) use ($job) {
                 $this->lastPushed = $job;
+                $this->lastPushedArguments = JobArguments::for($job);
 
                 return $this->pushRaw($payload, $queue);
             }
@@ -74,7 +82,11 @@ class RedisQueue extends BaseQueue
     {
         $payload = (new JobPayload($payload))->prepare($this->lastPushed);
 
-        $this->event($this->getQueue($queue), new JobPending($payload->value));
+        $arguments = $this->lastPushedArguments;
+
+        $this->lastPushedArguments = null;
+
+        $this->event($this->getQueue($queue), new JobPending($payload->value, $arguments));
 
         parent::pushRaw($payload->value, $queue, $options);
 
@@ -125,8 +137,8 @@ class RedisQueue extends BaseQueue
                 $payload,
                 $queue,
                 $delay,
-                function ($payload, $queue, $delay) {
-                    $this->event($this->getQueue($queue), new JobPending($payload));
+                function ($payload, $queue, $delay) use ($job) {
+                    $this->event($this->getQueue($queue), new JobPending($payload, JobArguments::for($job)));
 
                     return tap(parent::laterRaw($delay, $payload, $queue), function () use ($payload, $queue) {
                         $this->event($this->getQueue($queue), new JobPushed($payload));
@@ -135,7 +147,7 @@ class RedisQueue extends BaseQueue
             );
         }
 
-        $this->event($this->getQueue($queue), new JobPending($payload));
+        $this->event($this->getQueue($queue), new JobPending($payload, JobArguments::for($job)));
 
         return tap(parent::laterRaw($delay, $payload, $queue), function () use ($payload, $queue) {
             $this->event($this->getQueue($queue), new JobPushed($payload));

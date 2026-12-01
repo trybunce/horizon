@@ -29,7 +29,7 @@ class RedisJobRepository implements JobRepository
     public $keys = [
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
-        'reserved_at', 'delay',
+        'reserved_at', 'delay', 'arguments',
     ];
 
     /**
@@ -333,11 +333,12 @@ class RedisJobRepository implements JobRepository
      * @param  string  $connection
      * @param  string  $queue
      * @param  \Laravel\Horizon\JobPayload  $payload
+     * @param  array|null  $arguments
      * @return void
      */
-    public function pushed($connection, $queue, JobPayload $payload)
+    public function pushed($connection, $queue, JobPayload $payload, $arguments = null)
     {
-        $this->pipeline(function ($pipe) use ($connection, $queue, $payload) {
+        $this->pipeline(function ($pipe) use ($connection, $queue, $payload, $arguments) {
             $this->storeJobReference($pipe, 'recent_jobs', $payload);
             $this->storeJobReference($pipe, 'pending_jobs', $payload);
 
@@ -352,7 +353,7 @@ class RedisJobRepository implements JobRepository
                 'payload' => $payload->value,
                 'created_at' => $time,
                 'updated_at' => $time,
-            ]);
+            ] + (is_null($arguments) ? [] : ['arguments' => json_encode($arguments)]));
 
             $pipe->expireat(
                 $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
