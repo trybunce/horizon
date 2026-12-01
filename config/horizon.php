@@ -207,6 +207,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Scheduled Tasks
+    |--------------------------------------------------------------------------
+    |
+    | Horizon records each run of your scheduled tasks for the Schedule screen.
+    | "Run now" queues a job on the connection and queue below, which starts
+    | the task in the background. Empty values use the application default.
+    |
+    */
+
+    'schedule' => [
+        'enabled' => env('HORIZON_SCHEDULE', true),
+        'connection' => env('HORIZON_SCHEDULE_CONNECTION'),
+        'queue' => env('HORIZON_SCHEDULE_QUEUE'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Fast Termination
     |--------------------------------------------------------------------------
     |
