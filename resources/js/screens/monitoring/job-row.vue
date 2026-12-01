@@ -1,6 +1,6 @@
 <template>
     <tr>
-        <td>
+        <td class="wrap-cell">
             <router-link :title="job.name" :to="{ name: 'job-preview', params: { jobId: job.id, type: $parent.type }}">
                 {{ jobBaseName(job.name) }}
             </router-link>

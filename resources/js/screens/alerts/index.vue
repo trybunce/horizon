@@ -366,7 +366,7 @@
                     </div>
                 </div>
 
-                <form v-if="suppressing" class="card-bg-secondary d-flex align-items-center p-3" @submit.prevent="suppress">
+                <form v-if="suppressing" class="card-bg-secondary d-flex flex-wrap flex-md-nowrap gap-2 gap-md-0 align-items-center p-3" @submit.prevent="suppress">
                     <select class="form-select form-select-sm me-2" style="width: auto;" v-model.number="suppression.minutes" aria-label="Length of the quiet window">
                         <option :value="15">15 minutes</option>
                         <option :value="30">30 minutes</option>
@@ -381,8 +381,8 @@
                 </form>
 
                 <div class="card-bg-secondary">
-                    <div class="d-flex">
-                        <div class="w-25" v-for="name in ['sent', 'pending', 'held', 'resolving']" :key="name">
+                    <div class="row g-0 stats">
+                        <div class="col-6 col-md-3" v-for="name in ['sent', 'pending', 'held', 'resolving']" :key="name">
                             <div class="p-4">
                                 <small class="text-muted fw-bold" :title="status(name).help">{{ upperFirst(name) }}</small>
 
@@ -420,68 +420,70 @@
                         <span>Nothing is firing.</span>
                     </div>
 
-                    <table v-if="ready && alerts.length > 0" class="table table-hover mb-0">
-                        <thead>
-                        <tr>
-                            <th>Alert</th>
-                            <th>Status</th>
-                            <th>Firing For</th>
-                            <th>Notified</th>
-                            <th class="text-end"></th>
-                        </tr>
-                        </thead>
+                    <div class="table-responsive" v-if="ready && alerts.length > 0">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                            <tr>
+                                <th>Alert</th>
+                                <th>Status</th>
+                                <th>Firing For</th>
+                                <th>Notified</th>
+                                <th class="text-end"></th>
+                            </tr>
+                            </thead>
 
-                        <tbody>
-                        <tr v-for="alert in alerts" :key="alert.alert.key">
-                            <td>
-                                <span class="badge badge-sm me-1" :class="severityBadge(alert.alert.severity)">{{ alert.alert.severity }}</span>
-                                <a v-if="alert.alert.url" :href="alert.alert.url">{{ alert.alert.title }}</a>
-                                <span v-else>{{ alert.alert.title }}</span>
+                            <tbody>
+                            <tr v-for="alert in alerts" :key="alert.alert.key">
+                                <td class="wrap-cell">
+                                    <span class="badge badge-sm me-1" :class="severityBadge(alert.alert.severity)">{{ alert.alert.severity }}</span>
+                                    <a v-if="alert.alert.url" :href="alert.alert.url">{{ alert.alert.title }}</a>
+                                    <span v-else>{{ alert.alert.title }}</span>
 
-                                <br>
+                                    <br>
 
-                                <small class="text-muted">{{ alert.alert.summary }}</small>
-                                <br>
-                                <small class="text-muted">{{ alert.alert.check }}</small>
-                            </td>
-                            <td>
-                                <span class="badge badge-sm" :class="status(alert.status).badge" :title="status(alert.status).help">{{ alert.status }}</span>
+                                    <small class="text-muted">{{ alert.alert.summary }}</small>
+                                    <br>
+                                    <small class="text-muted">{{ alert.alert.check }}</small>
+                                </td>
+                                <td class="wrap-cell">
+                                    <span class="badge badge-sm" :class="status(alert.status).badge" :title="status(alert.status).help">{{ alert.status }}</span>
 
-                                <small v-if="alert.held === 'quiet'" class="d-block text-muted">Quiet window</small>
-                                <small v-if="alert.snoozed_until" class="d-block text-muted">Snoozed until {{ readableTimestamp(alert.snoozed_until) }}</small>
-                                <small v-if="alert.acknowledged_by" class="d-block text-muted">Acknowledged by {{ alert.acknowledged_by }}</small>
-                                <small v-if="Object.keys(alert.failed_channels).length" class="d-block text-danger">Failed: {{ Object.keys(alert.failed_channels).join(', ') }}</small>
-                            </td>
-                            <td class="text-muted">{{ duration(alert.duration) }}</td>
-                            <td class="text-muted">
-                                <template v-if="alert.notifications">
-                                    {{ alert.notifications }}&times;, last {{ readableTimestamp(alert.notified_at) }}
-                                    <small class="d-block" v-if="alert.channels.length">{{ alert.channels.join(', ') }}</small>
-                                </template>
-                                <template v-else>-</template>
-                            </td>
-                            <td class="text-end text-nowrap">
-                                <button v-if="!alert.acknowledged_by && alert.status !== 'resolving'" class="btn btn-outline-primary btn-sm me-1" @click="acknowledge(alert)">Ack</button>
+                                    <small v-if="alert.held === 'quiet'" class="d-block text-muted">Quiet window</small>
+                                    <small v-if="alert.snoozed_until" class="d-block text-muted">Snoozed until {{ readableTimestamp(alert.snoozed_until) }}</small>
+                                    <small v-if="alert.acknowledged_by" class="d-block text-muted">Acknowledged by {{ alert.acknowledged_by }}</small>
+                                    <small v-if="Object.keys(alert.failed_channels).length" class="d-block text-danger">Failed: {{ Object.keys(alert.failed_channels).join(', ') }}</small>
+                                </td>
+                                <td class="text-muted">{{ duration(alert.duration) }}</td>
+                                <td class="text-muted">
+                                    <template v-if="alert.notifications">
+                                        {{ alert.notifications }}&times;, last {{ readableTimestamp(alert.notified_at) }}
+                                        <small class="d-block" v-if="alert.channels.length">{{ alert.channels.join(', ') }}</small>
+                                    </template>
+                                    <template v-else>-</template>
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <button v-if="!alert.acknowledged_by && alert.status !== 'resolving'" class="btn btn-outline-primary btn-sm me-1" @click="acknowledge(alert)">Ack</button>
 
-                                <select class="form-select form-select-sm d-inline-block me-1" style="width: auto;" @change="snooze(alert, $event)" aria-label="Snooze the alert">
-                                    <option value="">Snooze&hellip;</option>
-                                    <option v-for="option in snoozes" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
-                                </select>
+                                    <select class="form-select form-select-sm d-inline-block me-1" style="width: auto;" @change="snooze(alert, $event)" aria-label="Snooze the alert">
+                                        <option value="">Snooze&hellip;</option>
+                                        <option v-for="option in snoozes" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
+                                    </select>
 
-                                <select class="form-select form-select-sm d-inline-block me-1" style="width: auto;" @change="snooze(alert, $event, true)" aria-label="Snooze the check">
-                                    <option value="">Snooze check&hellip;</option>
-                                    <option v-for="option in snoozes" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
-                                </select>
+                                    <select class="form-select form-select-sm d-inline-block me-1" style="width: auto;" @change="snooze(alert, $event, true)" aria-label="Snooze the check">
+                                        <option value="">Snooze check&hellip;</option>
+                                        <option v-for="option in snoozes" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
+                                    </select>
 
-                                <button class="btn btn-outline-danger btn-sm" @click="clear(alert)">Clear</button>
-                            </td>
-                        </tr>
-                        </tbody>
-                    </table>
+                                    <button class="btn btn-outline-danger btn-sm" @click="clear(alert)">Clear</button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </template>
 
                 <template v-if="tab === 'history'">
-                    <div class="card-bg-secondary d-flex align-items-center p-3">
+                    <div class="card-bg-secondary d-flex flex-wrap flex-md-nowrap gap-2 gap-md-0 align-items-center p-3">
                         <select class="form-select form-select-sm me-2" style="width: auto;" v-model="historyFilters.check" aria-label="Filter by check">
                             <option value="">All checks</option>
                             <option v-for="slug in checkSlugs" :key="slug" :value="slug">{{ slug }}</option>
@@ -499,35 +501,37 @@
                         <span>No alert has ended yet.</span>
                     </div>
 
-                    <table v-else class="table table-hover mb-0">
-                        <thead>
-                        <tr>
-                            <th>Alert</th>
-                            <th>Started</th>
-                            <th>Lasted</th>
-                            <th>Ended</th>
-                            <th class="text-end">Notifications</th>
-                        </tr>
-                        </thead>
+                    <div class="table-responsive" v-else>
+                        <table class="table table-hover mb-0">
+                            <thead>
+                            <tr>
+                                <th>Alert</th>
+                                <th>Started</th>
+                                <th>Lasted</th>
+                                <th>Ended</th>
+                                <th class="text-end">Notifications</th>
+                            </tr>
+                            </thead>
 
-                        <tbody>
-                        <tr v-for="(entry, index) in history" :key="index">
-                            <td>
-                                <span class="badge badge-sm me-1" :class="severityBadge(entry.severity)">{{ entry.severity }}</span>
-                                {{ entry.title }}
-                                <br>
-                                <small class="text-muted">{{ entry.check }}</small>
-                            </td>
-                            <td class="text-muted">{{ readableTimestamp(entry.started_at) }}</td>
-                            <td class="text-muted">{{ duration(entry.duration) }}</td>
-                            <td>
-                                {{ ending(entry) }}
-                                <small v-if="entry.acknowledged_by" class="d-block text-muted">Acknowledged by {{ entry.acknowledged_by }}</small>
-                            </td>
-                            <td class="text-end text-muted">{{ entry.notifications }}</td>
-                        </tr>
-                        </tbody>
-                    </table>
+                            <tbody>
+                            <tr v-for="(entry, index) in history" :key="index">
+                                <td class="wrap-cell">
+                                    <span class="badge badge-sm me-1" :class="severityBadge(entry.severity)">{{ entry.severity }}</span>
+                                    {{ entry.title }}
+                                    <br>
+                                    <small class="text-muted">{{ entry.check }}</small>
+                                </td>
+                                <td class="text-muted">{{ readableTimestamp(entry.started_at) }}</td>
+                                <td class="text-muted">{{ duration(entry.duration) }}</td>
+                                <td>
+                                    {{ ending(entry) }}
+                                    <small v-if="entry.acknowledged_by" class="d-block text-muted">Acknowledged by {{ entry.acknowledged_by }}</small>
+                                </td>
+                                <td class="text-end text-muted">{{ entry.notifications }}</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </template>
 
                 <template v-if="tab === 'checks'">
@@ -549,50 +553,52 @@
                         <small class="text-muted mb-3">The checks run every {{ interval }}s.</small>
                     </div>
 
-                    <table class="table table-hover mb-0">
-                        <thead>
-                        <tr>
-                            <th>Check</th>
-                            <th>Settings</th>
-                            <th>Status</th>
-                            <th>Last Run</th>
-                            <th class="text-end"></th>
-                        </tr>
-                        </thead>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                            <tr>
+                                <th>Check</th>
+                                <th>Settings</th>
+                                <th>Status</th>
+                                <th>Last Run</th>
+                                <th class="text-end"></th>
+                            </tr>
+                            </thead>
 
-                        <tbody>
-                        <tr v-for="check in checks" :key="check.slug">
-                            <td>
-                                <span class="badge badge-sm me-1" :class="severityBadge(check.severity)">{{ check.severity }}</span>
-                                {{ check.slug }}
-                                <small v-if="check.runs_in !== 'fleet'" class="d-block text-muted">Runs from {{ check.runs_in }} only</small>
-                            </td>
-                            <td><small class="text-muted">{{ describeSettings(check.settings) }}</small></td>
-                            <td>
-                                <span v-if="check.not_running" class="badge badge-sm badge-secondary">Not running</span>
-                                <span v-else-if="check.last_run && check.last_run.error" class="badge badge-sm badge-danger">Failing</span>
-                                <span v-else class="badge badge-sm badge-success">Running</span>
+                            <tbody>
+                            <tr v-for="check in checks" :key="check.slug">
+                                <td class="wrap-cell">
+                                    <span class="badge badge-sm me-1" :class="severityBadge(check.severity)">{{ check.severity }}</span>
+                                    {{ check.slug }}
+                                    <small v-if="check.runs_in !== 'fleet'" class="d-block text-muted">Runs from {{ check.runs_in }} only</small>
+                                </td>
+                                <td class="wrap-cell"><small class="text-muted">{{ describeSettings(check.settings) }}</small></td>
+                                <td class="wrap-cell">
+                                    <span v-if="check.not_running" class="badge badge-sm badge-secondary">Not running</span>
+                                    <span v-else-if="check.last_run && check.last_run.error" class="badge badge-sm badge-danger">Failing</span>
+                                    <span v-else class="badge badge-sm badge-success">Running</span>
 
-                                <small v-if="check.not_running" class="d-block text-muted">{{ check.not_running }}</small>
-                                <small v-if="check.last_run && check.last_run.error" class="d-block text-danger">{{ check.last_run.error }}</small>
-                                <small v-if="check.snoozed_until" class="d-block text-muted">Snoozed until {{ readableTimestamp(check.snoozed_until) }}</small>
-                            </td>
-                            <td class="text-muted">
-                                <template v-if="check.last_run && check.last_run.ran_at">
-                                    {{ readableTimestamp(check.last_run.ran_at) }}
-                                    <small class="d-block">{{ check.last_run.duration }}ms, {{ check.last_run.alerts }} firing</small>
-                                </template>
-                                <template v-else>-</template>
-                            </td>
-                            <td class="text-end">
-                                <select v-if="!check.not_running" class="form-select form-select-sm d-inline-block" style="width: auto;" @change="snoozeCheck(check, $event)" aria-label="Snooze the check">
-                                    <option value="">Snooze&hellip;</option>
-                                    <option v-for="option in snoozes" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
-                                </select>
-                            </td>
-                        </tr>
-                        </tbody>
-                    </table>
+                                    <small v-if="check.not_running" class="d-block text-muted">{{ check.not_running }}</small>
+                                    <small v-if="check.last_run && check.last_run.error" class="d-block text-danger">{{ check.last_run.error }}</small>
+                                    <small v-if="check.snoozed_until" class="d-block text-muted">Snoozed until {{ readableTimestamp(check.snoozed_until) }}</small>
+                                </td>
+                                <td class="text-muted">
+                                    <template v-if="check.last_run && check.last_run.ran_at">
+                                        {{ readableTimestamp(check.last_run.ran_at) }}
+                                        <small class="d-block">{{ check.last_run.duration }}ms, {{ check.last_run.alerts }} firing</small>
+                                    </template>
+                                    <template v-else>-</template>
+                                </td>
+                                <td class="text-end">
+                                    <select v-if="!check.not_running" class="form-select form-select-sm d-inline-block" style="width: auto;" @change="snoozeCheck(check, $event)" aria-label="Snooze the check">
+                                        <option value="">Snooze&hellip;</option>
+                                        <option v-for="option in snoozes" :key="option.minutes" :value="option.minutes">{{ option.label }}</option>
+                                    </select>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </template>
             </div>
         </template>

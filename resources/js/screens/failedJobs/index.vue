@@ -348,78 +348,80 @@
                 <span v-else>There aren't any failed jobs.</span>
             </div>
 
-            <table v-if="ready && jobs.length > 0" class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th class="table-fit"></th>
-                    <th>Job</th>
-                    <th class="text-end">Runtime</th>
-                    <th>Failed</th>
-                    <th class="text-end">Retry</th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="ready && jobs.length > 0">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th class="table-fit"></th>
+                        <th>Job</th>
+                        <th class="text-end">Runtime</th>
+                        <th>Failed</th>
+                        <th class="text-end">Retry</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-if="hasNewEntries && !this.$root.autoLoadsNewEntries" key="newEntries" class="dontanimate">
-                    <td colspan="100" class="text-center card-bg-secondary py-2">
-                        <small><a href="#" v-on:click.prevent="loadNewEntries" v-if="!loadingNewEntries">Load New Entries</a></small>
+                    <tbody>
+                    <tr v-if="hasNewEntries && !this.$root.autoLoadsNewEntries" key="newEntries" class="dontanimate">
+                        <td colspan="100" class="text-center card-bg-secondary py-2">
+                            <small><a href="#" v-on:click.prevent="loadNewEntries" v-if="!loadingNewEntries">Load New Entries</a></small>
 
-                        <small v-if="loadingNewEntries">Loading...</small>
-                    </td>
-                </tr>
+                            <small v-if="loadingNewEntries">Loading...</small>
+                        </td>
+                    </tr>
 
-                <tr v-for="job in jobs" :key="job.id">
-                    <td class="table-fit">
-                        <input type="checkbox" class="form-check-input" :value="job.id" v-model="selectedJobs" v-if="!hasCompleted(job)" :aria-label="'Select ' + job.name">
-                    </td>
+                    <tr v-for="job in jobs" :key="job.id">
+                        <td class="table-fit">
+                            <input type="checkbox" class="form-check-input" :value="job.id" v-model="selectedJobs" v-if="!hasCompleted(job)" :aria-label="'Select ' + job.name">
+                        </td>
 
-                    <td>
-                        <router-link :title="job.name" :to="{ name: 'failed-jobs-preview', params: { jobId: job.id }}">{{ jobBaseName(job.name) }}</router-link>
+                        <td class="wrap-cell">
+                            <router-link :title="job.name" :to="{ name: 'failed-jobs-preview', params: { jobId: job.id }}">{{ jobBaseName(job.name) }}</router-link>
 
-                        <small class="ms-1 badge bg-secondary badge-sm"
-                               :title="retriedJobTooltip(job)"
-                               v-if="wasRetried(job)">
-                            Retried
-                        </small>
+                            <small class="ms-1 badge bg-secondary badge-sm"
+                                   :title="retriedJobTooltip(job)"
+                                   v-if="wasRetried(job)">
+                                Retried
+                            </small>
 
-                        <small v-if="argumentsSummary(job.arguments)" class="d-block text-muted text-break" :title="argumentsSummary(job.arguments, 25)">
-                            {{ argumentsSummary(job.arguments) }}
-                        </small>
-                        <br v-else>
+                            <small v-if="argumentsSummary(job.arguments)" class="d-block text-muted text-break" :title="argumentsSummary(job.arguments, 25)">
+                                {{ argumentsSummary(job.arguments) }}
+                            </small>
+                            <br v-else>
 
-                        <small class="text-muted">
-                            Queue: {{job.queue}}
-                            | Attempts: {{ job.payload.attempts }}
-                            <span v-if="isRetry(job)">
-                            | Retry of
-                            <router-link :title="job.name" :to="{ name: 'failed-jobs-preview', params: { jobId: job.payload.retry_of }}">
-                                {{ job.payload.retry_of.split('-')[0] }}
-                            </router-link>
-                            </span>
-                            <span v-if="job.payload.tags && job.payload.tags.length" class="text-break">
-                            | Tags: {{ job.payload.tags && job.payload.tags.length ? job.payload.tags.join(', ') : '' }}
-                            </span>
-                        </small>
-                    </td>
+                            <small class="text-muted">
+                                Queue: {{job.queue}}
+                                | Attempts: {{ job.payload.attempts }}
+                                <span v-if="isRetry(job)">
+                                | Retry of
+                                <router-link :title="job.name" :to="{ name: 'failed-jobs-preview', params: { jobId: job.payload.retry_of }}">
+                                    {{ job.payload.retry_of.split('-')[0] }}
+                                </router-link>
+                                </span>
+                                <span v-if="job.payload.tags && job.payload.tags.length" class="text-break">
+                                | Tags: {{ job.payload.tags && job.payload.tags.length ? job.payload.tags.join(', ') : '' }}
+                                </span>
+                            </small>
+                        </td>
 
-                    <td class="table-fit text-muted text-end">
-                        <span>{{ job.failed_at ? String((job.failed_at - job.reserved_at).toFixed(2))+'s' : '-' }}</span>
-                    </td>
+                        <td class="table-fit text-muted text-end">
+                            <span>{{ job.failed_at ? String((job.failed_at - job.reserved_at).toFixed(2))+'s' : '-' }}</span>
+                        </td>
 
-                    <td class="table-fit text-muted">
-                        {{ readableTimestamp(job.failed_at) }}
-                    </td>
+                        <td class="table-fit text-muted">
+                            {{ readableTimestamp(job.failed_at) }}
+                        </td>
 
-                    <td class="text-end table-fit">
-                        <a href="#" title="Retry Job" @click.prevent="retry(job.id)" v-if="!hasCompleted(job)">
-                            <svg class="fill-primary" viewBox="0 0 20 20" style="width: 1.25rem; height: 1.25rem;" :class="{spin: isRetrying(job.id)}">
-                                <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z" clip-rule="evenodd" />
-                            </svg>
-                        </a>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+                        <td class="text-end table-fit">
+                            <a href="#" title="Retry Job" @click.prevent="retry(job.id)" v-if="!hasCompleted(job)">
+                                <svg class="fill-primary" viewBox="0 0 20 20" style="width: 1.25rem; height: 1.25rem;" :class="{spin: isRetrying(job.id)}">
+                                    <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z" clip-rule="evenodd" />
+                                </svg>
+                            </a>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
 
             <div v-if="ready && jobs.length" class="p-3 d-flex justify-content-between border-top">
                 <button @click="previous" class="btn btn-secondary btn-sm" :disabled="page==1">Previous</button>

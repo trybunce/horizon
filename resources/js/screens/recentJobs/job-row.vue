@@ -1,6 +1,6 @@
 <template>
     <tr>
-        <td>
+        <td class="wrap-cell">
             <router-link :title="job.name" :to="previewRoute">
                 {{ jobBaseName(job.name) }}
             </router-link>

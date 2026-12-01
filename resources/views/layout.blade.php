@@ -36,7 +36,7 @@
                 </h1>
             </router-link>
 
-            <div class="ms-auto">
+            <div class="ms-auto flex-shrink-0">
                 <scheme-toggler></scheme-toggler>
 
                 <button class="btn btn-muted ms-2" :class="{active: autoLoadsNewEntries}" v-on:click.prevent="autoLoadNewEntries" title="Auto Load New Entries">
@@ -44,12 +44,21 @@
                         <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z" clip-rule="evenodd" />
                     </svg>
                 </button>
+
+                <button class="btn btn-muted ms-2 d-lg-none" v-on:click.prevent="sidebarOpen = ! sidebarOpen" title="Menu" aria-controls="horizon-sidebar" :aria-expanded="sidebarOpen ? 'true' : 'false'">
+                    <svg v-if="sidebarOpen" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon" fill="currentColor">
+                        <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+                    </svg>
+                    <svg v-else xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon" fill="currentColor">
+                        <path fill-rule="evenodd" d="M2 4.75A.75.75 0 012.75 4h14.5a.75.75 0 010 1.5H2.75A.75.75 0 012 4.75zM2 10a.75.75 0 01.75-.75h14.5a.75.75 0 010 1.5H2.75A.75.75 0 012 10zm0 5.25a.75.75 0 01.75-.75h14.5a.75.75 0 010 1.5H2.75a.75.75 0 01-.75-.75z" clip-rule="evenodd" />
+                    </svg>
+                </button>
             </div>
         </div>
 
         <div class="row mt-4">
-            <div class="col-2 sidebar">
-                <ul class="nav flex-column">
+            <div class="col-lg-2 sidebar" id="horizon-sidebar" :class="{show: sidebarOpen}">
+                <ul class="nav flex-column" v-on:click="sidebarOpen = false">
                     <li class="nav-item">
                         <router-link active-class="active" to="/dashboard" class="nav-link d-flex align-items-center">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
@@ -145,7 +154,7 @@
                 </ul>
             </div>
 
-            <div class="col-10">
+            <div class="col-lg-10">
                 @if ($isDownForMaintenance)
                     <div class="alert alert-warning">
                         This application is in "maintenance mode". Queued jobs may not be processed unless your worker is using the "force" flag.

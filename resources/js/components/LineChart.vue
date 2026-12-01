@@ -3,6 +3,8 @@
 
     const COLORS = ['#7746ec', '#21b8a6', '#f59e0b', '#ef4444', '#3b82f6', '#ec4899', '#84cc16', '#6b7280'];
 
+    const PHONE_MIN_HEIGHT = 240;
+
     export default {
         /**
          * The chart labels, its series ({ label, data, color? }), whether the values are seconds, their unit
@@ -39,6 +41,14 @@
         },
 
         mounted(){
+            // The chart keeps the aspect ratio of its canvas. On phones it is raised so the chart
+            // stays tall enough for its legend and axes to leave room for the lines.
+            const width = this.$el.clientWidth;
+
+            if (width && window.matchMedia('(max-width: 767.98px)').matches) {
+                this.$refs.canvas.height = Math.max(this.height, Math.round(this.$refs.canvas.width * PHONE_MIN_HEIGHT / width));
+            }
+
             this.context = this.$refs.canvas.getContext('2d');
 
             const stacked = this.stacked;

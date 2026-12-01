@@ -152,34 +152,36 @@
                 <h2 class="h6 m-0">Failed Jobs</h2>
             </div>
 
-            <table class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Job</th>
-                    <th class="text-end">Runtime</th>
-                    <th class="text-end">Failed</th>
-                </tr>
-                </thead>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th class="text-end">Runtime</th>
+                        <th class="text-end">Failed</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
+                    <tbody>
 
-                <tr v-for="failedJob in failedJobs">
-                    <td>
-                        <router-link :title="failedJob.name" :to="{ name: 'failed-jobs-preview', params: { jobId: failedJob.id }}">
-                            {{ jobBaseName(failedJob.name) }}
-                        </router-link>
-                    </td>
+                    <tr v-for="failedJob in failedJobs">
+                        <td class="wrap-cell">
+                            <router-link :title="failedJob.name" :to="{ name: 'failed-jobs-preview', params: { jobId: failedJob.id }}">
+                                {{ jobBaseName(failedJob.name) }}
+                            </router-link>
+                        </td>
 
-                    <td class="text-end text-muted table-fit">
-                        <span>{{ failedJob.failed_at && failedJob.reserved_at ? String(( failedJob.failed_at - failedJob.reserved_at ).toFixed(2))+'s' : '-' }}</span>
-                    </td>
+                        <td class="text-end text-muted table-fit">
+                            <span>{{ failedJob.failed_at && failedJob.reserved_at ? String(( failedJob.failed_at - failedJob.reserved_at ).toFixed(2))+'s' : '-' }}</span>
+                        </td>
 
-                    <td class="text-end text-muted table-fit">
-                        {{ readableTimestamp(failedJob.failed_at) }}
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+                        <td class="text-end text-muted table-fit">
+                            {{ readableTimestamp(failedJob.failed_at) }}
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
     </div>

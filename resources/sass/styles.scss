@@ -85,19 +85,4 @@ $badge-warning-color: $amber-600;
 $badge-danger-bg: $red-100;
 $badge-danger-color: $red-600;
 
-$grid-breakpoints: (
-    xs: 0,
-    sm: 2px,
-    md: 8px,
-    lg: 9px,
-    xl: 10px
-) !default;
-
-$container-max-widths: (
-    sm: 1137px,
-    md: 1138px,
-    lg: 1139px,
-    xl: 1140px
-) !default;
-
 @import 'base';
