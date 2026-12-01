@@ -191,6 +191,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trends
+    |--------------------------------------------------------------------------
+    |
+    | Horizon samples the length and actual wait of each queue once in every
+    | interval (in minutes) and counts the failures of the same intervals.
+    | The trends are kept for the retention period (in hours) and pruned.
+    |
+    */
+
+    'trends' => [
+        'interval' => 15,
+        'retention' => 24,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Fast Termination
     |--------------------------------------------------------------------------
     |

@@ -71,6 +71,7 @@ trait EventMap
             Listeners\MarkJobAsFailed::class,
             Listeners\StoreTagsForFailedJob::class,
             Listeners\UpdateJobMetrics::class.'@failed',
+            Listeners\RecordTrends::class.'@failed',
             Listeners\LogJobLifecycle::class.'@failed',
         ],
 
@@ -80,6 +81,7 @@ trait EventMap
             Listeners\TrimMonitoredJobs::class,
             Listeners\ExpireSupervisors::class,
             Listeners\MonitorMasterSupervisorMemory::class,
+            Listeners\RecordTrends::class,
         ],
 
         Events\SupervisorLooped::class => [
