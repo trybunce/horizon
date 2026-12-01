@@ -51,6 +51,17 @@ Route::prefix('api')->group(function () {
     Route::get('/worker-resources', 'InsightsController@workerResources')->name('horizon.worker-resources.index');
     Route::get('/supervisor-insights', 'InsightsController@supervisors')->name('horizon.supervisor-insights.index');
 
+    // Alert Routes...
+    Route::get('/alerts', 'AlertsController@index')->name('horizon.alerts.index');
+    Route::get('/alerts/history', 'AlertsController@history')->name('horizon.alerts.history');
+    Route::get('/alerts/checks', 'AlertsController@checks')->name('horizon.alerts.checks');
+    Route::post('/alerts/acknowledge', 'AlertsController@acknowledge')->name('horizon.alerts.acknowledge');
+    Route::post('/alerts/snooze', 'AlertsController@snooze')->name('horizon.alerts.snooze');
+    Route::post('/alerts/clear', 'AlertsController@clear')->name('horizon.alerts.clear');
+    Route::post('/alerts/test', 'AlertsController@test')->name('horizon.alerts.test');
+    Route::post('/alerts/quiet', 'AlertsController@suppress')->name('horizon.alerts.quiet.store');
+    Route::delete('/alerts/quiet', 'AlertsController@endQuietWindow')->name('horizon.alerts.quiet.destroy');
+
     // Batches Routes...
     Route::get('/batches', 'BatchesController@index')->name('horizon.jobs-batches.index');
     Route::get('/batches/{id}', 'BatchesController@show')->name('horizon.jobs-batches.show');

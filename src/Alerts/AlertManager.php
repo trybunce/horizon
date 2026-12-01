@@ -7,6 +7,7 @@ use Illuminate\Support\Str;
 use Laravel\Horizon\Alerts\Checks\Check;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\Lock;
+use RuntimeException;
 use Throwable;
 
 class AlertManager
@@ -350,19 +351,110 @@ class AlertManager
      */
     public function clear($key = null, $by = null)
     {
+        return $this->whileChecksAreNotRunning(function () use ($key, $by) {
+            $now = CarbonImmutable::now()->getTimestamp();
+
+            $states = is_null($key) ? $this->alerts->states() : array_filter([$key => $this->alerts->find($key)]);
+
+            foreach ($states as $state) {
+                $this->alerts->forget($state->alert->key);
+
+                if (! is_null($state->firingAt)) {
+                    $this->alerts->recordHistory($state, 'cleared', $now, $by);
+                }
+            }
+
+            return count($states);
+        });
+    }
+
+    /**
+     * Acknowledge a firing alert, which stops its notifications until it recovers.
+     *
+     * Its recovery is still sent, and if the condition comes back later, it pages again.
+     *
+     * @param  string  $key
+     * @param  string  $by
+     * @return bool
+     */
+    public function acknowledge($key, $by)
+    {
+        return $this->whileChecksAreNotRunning(function () use ($key, $by) {
+            if (is_null($state = $this->alerts->find($key))) {
+                return false;
+            }
+
+            $this->alerts->save($state->acknowledge($by, CarbonImmutable::now()->getTimestamp()));
+
+            return true;
+        });
+    }
+
+    /**
+     * Snooze an alert, or every alert of a check ("check:{slug}"), for the given number of seconds.
+     *
+     * An alert that still fires when its snooze ends is sent then.
+     *
+     * @param  string  $target
+     * @param  int  $seconds
+     * @param  string|null  $by
+     * @return int
+     */
+    public function snooze($target, $seconds, $by = null)
+    {
+        $this->alerts->snooze($target, $until = CarbonImmutable::now()->getTimestamp() + (int) $seconds, $by);
+
+        return $until;
+    }
+
+    /**
+     * Hold every notification but recoveries back for the given number of seconds.
+     *
+     * @param  int  $seconds
+     * @param  string  $reason
+     * @param  string|null  $by
+     * @return void
+     */
+    public function suppress($seconds, $reason, $by = null)
+    {
         $now = CarbonImmutable::now()->getTimestamp();
 
-        $states = is_null($key) ? $this->alerts->states() : array_filter([$key => $this->alerts->find($key)]);
+        $this->alerts->startQuietWindow($now, $now + (int) $seconds, $reason, $by);
+    }
 
-        foreach ($states as $state) {
-            $this->alerts->forget($state->alert->key);
+    /**
+     * Get the snoozes that are active, keyed by alert key or "check:{slug}".
+     *
+     * @return array<string, array{until: int, by: string|null}>
+     */
+    public function snoozes()
+    {
+        return $this->alerts->snoozes(CarbonImmutable::now()->getTimestamp());
+    }
 
-            if (! is_null($state->firingAt)) {
-                $this->alerts->recordHistory($state, 'cleared', $now, $by);
+    /**
+     * Change the stored alerts while no process runs the checks, so a run does not overwrite the change.
+     *
+     * @param  callable  $callback
+     * @return mixed
+     *
+     * @throws \RuntimeException
+     */
+    protected function whileChecksAreNotRunning(callable $callback)
+    {
+        for ($attempt = 1; $attempt <= 25; $attempt++) {
+            if ($this->lock->get('alerts:evaluating', 300)) {
+                try {
+                    return $callback();
+                } finally {
+                    $this->lock->release('alerts:evaluating');
+                }
             }
+
+            usleep(200 * 1000);
         }
 
-        return count($states);
+        throw new RuntimeException('The alert checks are running. Please try again in a moment.');
     }
 
     /**

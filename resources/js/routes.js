@@ -13,6 +13,7 @@ import failedJobsJob from './screens/failedJobs/job.vue';
 import batches from './screens/batches/index.vue';
 import batchesPreview from './screens/batches/preview.vue';
 import locks from './screens/locks/index.vue';
+import alerts from './screens/alerts/index.vue';
 
 export default [
     { path: '/', redirect: '/dashboard' },
@@ -121,6 +122,12 @@ export default [
         path: '/locks',
         name: 'locks',
         component: locks,
+    },
+
+    {
+        path: '/alerts',
+        name: 'alerts',
+        component: alerts,
     },
 
     {
