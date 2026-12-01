@@ -65,6 +65,22 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Get all of the scheduled tasks that have metrics measurements.
+     *
+     * @return array
+     */
+    public function measuredTasks()
+    {
+        $tasks = (array) $this->connection()->smembers('measured_tasks');
+
+        return collect($tasks)
+            ->map(fn ($task) => preg_match('/task:(.*)$/s', $task, $matches) ? $matches[1] : $task)
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /**
      * Get the jobs processed per minute since the last snapshot.
      *
      * @return float
@@ -108,6 +124,17 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Get the throughput for a given scheduled task.
+     *
+     * @param  string  $task
+     * @return int
+     */
+    public function throughputForTask($task)
+    {
+        return $this->throughputFor('task:'.$task);
+    }
+
+    /**
      * Get the throughput for a given key.
      *
      * @param  string  $key
@@ -138,6 +165,17 @@ class RedisMetricsRepository implements MetricsRepository
     public function runtimeForQueue($queue)
     {
         return $this->runtimeFor('queue:'.$queue);
+    }
+
+    /**
+     * Get the average runtime for a given scheduled task in milliseconds.
+     *
+     * @param  string  $task
+     * @return float
+     */
+    public function runtimeForTask($task)
+    {
+        return $this->runtimeFor('task:'.$task);
     }
 
     /**
@@ -206,6 +244,17 @@ class RedisMetricsRepository implements MetricsRepository
     public function totalsForQueue($queue)
     {
         return $this->totalsFor('queue:'.$queue);
+    }
+
+    /**
+     * Get the running totals for a given scheduled task since metrics were last cleared.
+     *
+     * @param  string  $task
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    public function totalsForTask($task)
+    {
+        return $this->totalsFor('task:'.$task);
     }
 
     /**
@@ -291,6 +340,34 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Increment the metrics information for a scheduled task that ran successfully.
+     *
+     * @param  string  $task
+     * @param  float|null  $runtime
+     * @return void
+     */
+    public function incrementTask($task, $runtime)
+    {
+        $this->connection()->eval(LuaScripts::updateMetrics(), 2,
+            'task:'.$task, 'measured_tasks', str_replace(',', '.', (string) $runtime), $this->emaAlpha()
+        );
+    }
+
+    /**
+     * Increment a counter, such as "failed", for a scheduled task.
+     *
+     * @param  string  $task
+     * @param  string  $counter
+     * @return void
+     */
+    public function incrementTaskCounter($task, $counter)
+    {
+        $this->connection()->eval(LuaScripts::incrementMetricsCounter(), 2,
+            'task:'.$task, 'measured_tasks', $counter
+        );
+    }
+
+    /**
      * Record how long a job waited on its queue before a worker picked it up.
      *
      * @param  string  $job
@@ -356,6 +433,17 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Get all of the snapshots for the given scheduled task.
+     *
+     * @param  string  $task
+     * @return array
+     */
+    public function snapshotsForTask($task)
+    {
+        return $this->snapshotsFor('task:'.$task);
+    }
+
+    /**
      * Get all of the snapshots for the given key.
      *
      * @param  string  $key
@@ -382,6 +470,10 @@ class RedisMetricsRepository implements MetricsRepository
 
         collect($this->measuredQueues())->each(function ($queue) {
             $this->storeSnapshotForQueue($queue);
+        });
+
+        collect($this->measuredTasks())->each(function ($task) {
+            $this->storeSnapshotForTask($task);
         });
 
         $this->storeSnapshotTimestamp();
@@ -436,6 +528,30 @@ class RedisMetricsRepository implements MetricsRepository
 
         $this->connection()->zremrangebyrank(
             'snapshot:'.$key, 0, -abs(1 + config('horizon.metrics.trim_snapshots.queue', 24))
+        );
+    }
+
+    /**
+     * Store a snapshot for the given scheduled task.
+     *
+     * @param  string  $task
+     * @return void
+     */
+    protected function storeSnapshotForTask($task)
+    {
+        $data = $this->baseSnapshotData($key = 'task:'.$task);
+
+        $this->connection()->zadd(
+            'snapshot:'.$key, $time = CarbonImmutable::now()->getTimestamp(), json_encode([
+                'throughput' => $data['throughput'],
+                'runtime' => $data['runtime'],
+                'failed' => $data['failed'],
+                'time' => $time,
+            ])
+        );
+
+        $this->connection()->zremrangebyrank(
+            'snapshot:'.$key, 0, -abs(1 + config('horizon.metrics.trim_snapshots.task', 24))
         );
     }
 
@@ -520,6 +636,7 @@ class RedisMetricsRepository implements MetricsRepository
         $this->forget('last_snapshot_at');
         $this->forget('measured_jobs');
         $this->forget('measured_queues');
+        $this->forget('measured_tasks');
         $this->forget('metrics:snapshot');
 
         $connection = $this->connection();
@@ -530,7 +647,7 @@ class RedisMetricsRepository implements MetricsRepository
             default => '0',
         };
 
-        foreach (['queue:*', 'job:*', 'snapshot:*'] as $pattern) {
+        foreach (['queue:*', 'job:*', 'task:*', 'snapshot:*'] as $pattern) {
             $cursor = $defaultCursorValue;
 
             do {

@@ -184,6 +184,7 @@ return [
         'trim_snapshots' => [
             'job' => 24,
             'queue' => 24,
+            'task' => 24,
         ],
         'ema_alpha' => 0.05,
         'snapshot_lock' => 300,

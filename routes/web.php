@@ -33,6 +33,10 @@ Route::prefix('api')->group(function () {
     Route::get('/metrics/queues', 'QueueMetricsController@index')->name('horizon.queues-metrics.index');
     Route::get('/metrics/queues/{id}', 'QueueMetricsController@show')->name('horizon.queues-metrics.show');
 
+    // Task Metric Routes...
+    Route::get('/metrics/tasks', 'TaskMetricsController@index')->name('horizon.tasks-metrics.index');
+    Route::get('/metrics/task', 'TaskMetricsController@snapshots')->name('horizon.tasks-metrics.show');
+
     // Trend Routes...
     Route::get('/trends', 'TrendsController@index')->name('horizon.trends.index');
 

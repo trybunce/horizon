@@ -149,6 +149,10 @@ class RecordScheduledTasks
             'exit_code' => $event->task->exitCode,
             'finished_at' => CarbonImmutable::now()->getTimestamp(),
         ]);
+
+        if ((int) $event->task->exitCode === 0) {
+            $this->measure($event->task, true, $event->runtime);
+        }
     }
 
     /**
@@ -161,11 +165,13 @@ class RecordScheduledTasks
     {
         $this->report($event->task, [
             'status' => 'failed',
-            'duration' => is_null($event->runtime) ? null : round($event->runtime, 2),
+            'duration' => is_null($runtime = $event->runtime ?? null) ? null : round($runtime, 2),
             'exit_code' => $event->task->exitCode,
             'exception' => ScheduledTask::exception($event->exception),
             'finished_at' => CarbonImmutable::now()->getTimestamp(),
         ]);
+
+        $this->measure($event->task, false);
     }
 
     /**
@@ -211,11 +217,13 @@ class RecordScheduledTasks
 
             $this->schedule->record($id, $minute, [
                 'status' => (int) $event->task->exitCode === 0 ? 'ran' : 'failed',
-                'duration' => max($now - ($mark['started_at'] ?? $minute), 0),
+                'duration' => $duration = max($now - ($mark['started_at'] ?? $minute), 0),
                 'exit_code' => $event->task->exitCode,
                 'finished_at' => $now,
                 'host' => $this->host(),
             ]);
+
+            ScheduledTask::measure($event->task, (int) $event->task->exitCode === 0, $duration);
         });
     }
 
@@ -296,6 +304,21 @@ class RecordScheduledTasks
         $this->attempt(fn () => $this->schedule->record(
             ScheduledTask::id($task), $this->minute(), $report + ['host' => $this->host()], $runs
         ));
+    }
+
+    /**
+     * Count a run of the given task in its metrics.
+     *
+     * @param  \Illuminate\Console\Scheduling\Event  $task
+     * @param  bool  $succeeded
+     * @param  float|null  $seconds
+     * @return void
+     */
+    protected function measure($task, $succeeded, $seconds = null)
+    {
+        if ($this->enabled()) {
+            $this->attempt(fn () => ScheduledTask::measure($task, $succeeded, $seconds));
+        }
     }
 
     /**

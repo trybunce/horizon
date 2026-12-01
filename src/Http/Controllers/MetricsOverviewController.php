@@ -28,17 +28,15 @@ class MetricsOverviewController extends Controller
     }
 
     /**
-     * Get the metrics of every measured job or queue and their snapshots combined.
+     * Get the metrics of every measured job, queue or scheduled task and their snapshots combined.
      *
      * @param  string  $type
      * @return array
      */
     public function show($type)
     {
-        $snapshots = collect($type === 'jobs' ? $this->metrics->measuredJobs() : $this->metrics->measuredQueues())
-            ->mapWithKeys(fn ($name) => [$name => collect(
-                $type === 'jobs' ? $this->metrics->snapshotsForJob($name) : $this->metrics->snapshotsForQueue($name)
-            )]);
+        $snapshots = collect($this->measured($type))
+            ->mapWithKeys(fn ($name) => [$name => collect($this->snapshotsOf($type, $name))]);
 
         return [
             'items' => $snapshots->map(fn ($snapshots, $name) => $this->summarize($name, $snapshots, $type))->values(),
@@ -47,7 +45,38 @@ class MetricsOverviewController extends Controller
     }
 
     /**
-     * Summarize the stored snapshots of a job or queue.
+     * Get the names of the measured jobs, queues or scheduled tasks.
+     *
+     * @param  string  $type
+     * @return array
+     */
+    protected function measured($type)
+    {
+        return match ($type) {
+            'jobs' => $this->metrics->measuredJobs(),
+            'tasks' => method_exists($this->metrics, 'measuredTasks') ? $this->metrics->measuredTasks() : [],
+            default => $this->metrics->measuredQueues(),
+        };
+    }
+
+    /**
+     * Get the snapshots of the given job, queue or scheduled task.
+     *
+     * @param  string  $type
+     * @param  string  $name
+     * @return array
+     */
+    protected function snapshotsOf($type, $name)
+    {
+        return match ($type) {
+            'jobs' => $this->metrics->snapshotsForJob($name),
+            'tasks' => method_exists($this->metrics, 'snapshotsForTask') ? $this->metrics->snapshotsForTask($name) : [],
+            default => $this->metrics->snapshotsForQueue($name),
+        };
+    }
+
+    /**
+     * Summarize the stored snapshots of a job, queue or scheduled task.
      *
      * Throughput and failures are counted over all stored snapshots, runtime and wait are the latest.
      *

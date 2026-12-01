@@ -4,9 +4,12 @@ namespace Laravel\Horizon;
 
 use Closure;
 use Exception;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Redis\Connections\Connection;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
+use Laravel\Horizon\Exceptions\InvalidSchedule;
+use PHPUnit\Framework\Assert;
 use RuntimeException;
 
 class Horizon
@@ -307,6 +310,31 @@ class Horizon
         static::$nonceAttribute = ' nonce="'.htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8').'"';
 
         return new static;
+    }
+
+    /**
+     * Assert that the application's schedule is valid.
+     *
+     * Catches invalid cron expressions or timezones, unknown Artisan commands, job classes or callbacks,
+     * and tasks that cannot be told apart. Fails the test when PHPUnit is loaded, otherwise throws.
+     *
+     * @return void
+     *
+     * @throws \Laravel\Horizon\Exceptions\InvalidSchedule
+     */
+    public static function assertScheduleIsValid()
+    {
+        $problems = (new ScheduleValidator)->problems(app(Schedule::class));
+
+        if (class_exists(Assert::class, false)) {
+            Assert::assertEmpty($problems, InvalidSchedule::describe($problems));
+
+            return;
+        }
+
+        if (! empty($problems)) {
+            throw InvalidSchedule::withProblems($problems);
+        }
     }
 
     /**

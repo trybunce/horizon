@@ -93,8 +93,10 @@ class RunScheduledTaskCommand extends Command
         }
 
         $repository->updateRun($id, $run, $this->finished($report + [
-            'duration' => round(microtime(true) - $start, 2),
+            'duration' => $duration = round(microtime(true) - $start, 2),
         ]));
+
+        ScheduledTask::measure($task, $report['status'] === 'ran', $duration);
 
         return $report['status'] === 'ran' ? self::SUCCESS : self::FAILURE;
     }

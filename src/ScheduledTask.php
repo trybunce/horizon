@@ -8,6 +8,7 @@ use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Str;
+use Laravel\Horizon\Contracts\MetricsRepository;
 use ReflectionFunction;
 use Throwable;
 
@@ -151,6 +152,45 @@ class ScheduledTask
         return $reflection->getClosureScopeClass()?->getName() === Schedule::class
             ? $reflection->getStaticVariables()
             : [];
+    }
+
+    /**
+     * Determine if the runs of the given task are measured like jobs.
+     *
+     * Commands, shell commands and named callbacks are, under their name. Tasks that dispatch a
+     * job are measured as that job already, and unnamed closures have no name to measure under.
+     *
+     * @param  \Illuminate\Console\Scheduling\Event  $event
+     * @return bool
+     */
+    public static function measurable(Event $event)
+    {
+        return match (static::type($event)) {
+            'command', 'shell' => true,
+            'closure' => is_string($event->description) && $event->description !== '',
+            default => false,
+        };
+    }
+
+    /**
+     * Count a run of the given task in its metrics: a success with its runtime, or a failure.
+     *
+     * @param  \Illuminate\Console\Scheduling\Event  $event
+     * @param  bool  $succeeded
+     * @param  float|null  $seconds
+     * @return void
+     */
+    public static function measure(Event $event, $succeeded, $seconds = null)
+    {
+        $metrics = app(MetricsRepository::class);
+
+        if (! static::measurable($event) || ! method_exists($metrics, 'incrementTask')) {
+            return;
+        }
+
+        $succeeded
+            ? $metrics->incrementTask(static::name($event), round((float) $seconds * 1000, 2))
+            : $metrics->incrementTaskCounter(static::name($event), 'failed');
     }
 
     /**
