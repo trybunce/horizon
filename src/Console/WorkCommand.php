@@ -3,6 +3,9 @@
 namespace Laravel\Horizon\Console;
 
 use Illuminate\Queue\Console\WorkCommand as BaseWorkCommand;
+use Laravel\Horizon\QueueCommandString;
+use Laravel\Horizon\WeightedQueueOrder;
+use Laravel\Horizon\Worker;
 
 class WorkCommand extends BaseWorkCommand
 {
@@ -49,6 +52,13 @@ class WorkCommand extends BaseWorkCommand
     {
         if (config('horizon.fast_termination')) {
             ignore_user_abort(true);
+        }
+
+        if ($this->worker instanceof Worker) {
+            $this->worker->setQueueWeights(
+                QueueCommandString::parseWeights($this->option('weights')),
+                $this->laravel->make(WeightedQueueOrder::class)
+            );
         }
 
         parent::handle();
