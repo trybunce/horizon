@@ -69,17 +69,4 @@ class QueueJobsController extends Controller
             'total' => $filters ? null : $queues->connection($connection)->readyNow($queue),
         ];
     }
-
-    /**
-     * Get the names of the queue connections that use the Redis driver.
-     *
-     * @return array
-     */
-    protected function redisConnections()
-    {
-        return collect(config('queue.connections', []))
-            ->filter(fn ($config) => ($config['driver'] ?? null) === 'redis')
-            ->keys()
-            ->all();
-    }
 }

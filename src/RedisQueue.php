@@ -83,6 +83,22 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Remove the given job payload from the queue if it is still pending or delayed.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @return bool
+     */
+    public function deleteWaiting($queue, $payload)
+    {
+        $key = $this->queueKey($queue);
+
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::deleteWaiting(), 3, $key, $key.':delayed', $key.':notify', $payload
+        );
+    }
+
+    /**
      * Get the Redis key of the given queue.
      *
      * @param  string|null  $queue

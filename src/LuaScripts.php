@@ -76,4 +76,32 @@ LUA;
             return {count, cursor}
 LUA;
     }
+
+    /**
+     * Get the Lua script for removing a job that is waiting on its queue.
+     *
+     * KEYS[1] - The queue the job may be waiting on, for example: queues:foo
+     * KEYS[2] - The delayed queue the job may be waiting on, for example: queues:foo:delayed
+     * KEYS[3] - The notification list of the queue, for example: queues:foo:notify
+     * ARGV[1] - The raw payload of the job
+     *
+     * @return string
+     */
+    public static function deleteWaiting()
+    {
+        return <<<'LUA'
+            if redis.call('zrem', KEYS[2], ARGV[1]) == 1 then
+                return 1
+            end
+
+            -- Remove the notification the job was pushed with, like popping it would...
+            if redis.call('lrem', KEYS[1], 1, ARGV[1]) == 1 then
+                redis.call('lpop', KEYS[3])
+
+                return 1
+            end
+
+            return 0
+LUA;
+    }
 }

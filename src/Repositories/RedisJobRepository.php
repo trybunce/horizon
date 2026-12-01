@@ -1093,6 +1093,23 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Delete the records of a pending or delayed job that was removed from its queue.
+     *
+     * @param  string  $id
+     * @return void
+     */
+    public function deleteWaiting($id)
+    {
+        $this->pipeline(function ($pipe) use ($id) {
+            foreach (['recent_jobs', 'pending_jobs', 'delayed_jobs', 'reserved_jobs'] as $key) {
+                $pipe->zrem($key, $id);
+            }
+
+            $pipe->del($id);
+        });
+    }
+
+    /**
      * Delete pending and reserved jobs for a queue.
      *
      * @param  string  $queue
