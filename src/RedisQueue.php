@@ -12,6 +12,7 @@ use Laravel\Horizon\Events\JobPushed;
 use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 
 class RedisQueue extends BaseQueue
 {
@@ -187,6 +188,11 @@ class RedisQueue extends BaseQueue
         $payload = parent::createPayloadArray($job, $queue, $data);
 
         $payload['id'] = $payload['uuid'];
+
+        if (is_object($job) && isset($this->container) &&
+            ($lock = $this->container->make(UniqueLockDetails::class)->forDispatch($job))) {
+            $payload['uniqueLock'] = $lock;
+        }
 
         return $payload;
     }

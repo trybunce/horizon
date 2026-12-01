@@ -113,6 +113,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Release Stranded Unique Locks
+    |--------------------------------------------------------------------------
+    |
+    | A job that is unique until processing keeps its lock when it fails
+    | before it runs, such as when it is picked up after its retryUntil.
+    | When enabled, Horizon releases the lock if the job still owns it.
+    |
+    */
+
+    'release_stranded_unique_locks' => env('HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |

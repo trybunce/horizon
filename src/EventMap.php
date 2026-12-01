@@ -66,6 +66,7 @@ trait EventMap
         \Illuminate\Queue\Events\JobFailed::class => [
             Listeners\ForgetJobTimer::class,
             Listeners\MarshalFailedEvent::class,
+            Listeners\ReleaseStrandedUniqueLock::class,
         ],
 
         Events\JobFailed::class => [
