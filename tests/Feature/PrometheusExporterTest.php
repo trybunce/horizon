@@ -5,11 +5,13 @@ namespace Laravel\Horizon\Tests\Feature;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\ServiceProvider;
 use Laravel\Horizon\Contracts\ExportsMeasurements;
 use Laravel\Horizon\Contracts\InsightsRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
+use Laravel\Horizon\HorizonServiceProvider;
 use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\Supervisor;
 use Laravel\Horizon\SupervisorOptions;
@@ -339,6 +341,42 @@ PROMETHEUS, preg_replace('/^(horizon_scrape_duration_seconds) [0-9.e+-]+$/m', '$
 
         $this->assertNotEmpty($before);
         $this->assertSame($before, $this->redisState());
+    }
+
+    public function test_the_grafana_dashboard_can_be_published()
+    {
+        $paths = ServiceProvider::pathsToPublish(HorizonServiceProvider::class, 'horizon-grafana');
+
+        $this->assertSame([base_path('grafana/horizon-dashboard.json'), base_path('grafana/README.md')], array_values($paths));
+
+        foreach (array_keys($paths) as $source) {
+            $this->assertFileExists($source);
+        }
+    }
+
+    public function test_the_grafana_dashboard_only_queries_exported_metrics()
+    {
+        $this->seedMetrics();
+        $this->seedSupervisors();
+        $this->seedQueues();
+        $this->seedJobLists();
+        $this->seedRestarts();
+
+        preg_match_all('/^# TYPE (\S+) /m', $this->export(), $exported);
+
+        $dashboard = json_decode(file_get_contents(__DIR__.'/../../resources/grafana/horizon-dashboard.json'), true, 512, JSON_THROW_ON_ERROR);
+
+        $panels = collect($dashboard['panels'])->flatMap(fn ($panel) => [$panel, ...($panel['panels'] ?? [])]);
+
+        $queries = $panels->flatMap(fn ($panel) => array_column($panel['targets'] ?? [], 'expr'))
+            ->merge(collect($dashboard['templating']['list'])->flatMap(fn ($variable) => [
+                $variable['definition'] ?? '', $variable['query']['query'] ?? '',
+            ]));
+
+        preg_match_all('/\bhorizon_[a-zA-Z0-9_:]*/', $queries->implode("\n"), $used);
+
+        $this->assertNotEmpty($used[0]);
+        $this->assertSame([], array_values(array_diff(array_unique($used[0]), $exported[1])));
     }
 
     /**

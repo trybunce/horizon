@@ -139,6 +139,11 @@ class HorizonServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/horizon.php' => config_path('horizon.php'),
             ], 'horizon-config');
+
+            $this->publishes([
+                __DIR__.'/../resources/grafana/horizon-dashboard.json' => base_path('grafana/horizon-dashboard.json'),
+                __DIR__.'/../resources/grafana/README.md' => base_path('grafana/README.md'),
+            ], 'horizon-grafana');
         }
     }
 
