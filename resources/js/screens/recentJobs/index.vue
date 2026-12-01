@@ -404,14 +404,14 @@
                         Empty Queue
                     </button>
 
-                    <div class="form-control-with-icon">
+                    <div class="form-control-with-icon" style="min-width: 16rem;">
                         <div class="icon-wrapper">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
                                 <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
                             </svg>
                         </div>
 
-                        <input type="text" class="form-control w-100" v-model="nameSearchPhrase" placeholder="Search Job Name">
+                        <input type="text" class="form-control w-100" v-model="nameSearchPhrase" placeholder="SendInvoice checkout_id: 3" title="Search by class name, argument name or value, or key: value">
                     </div>
                 </div>
             </div>
@@ -436,7 +436,8 @@
 
             <div v-if="ready && jobs.length == 0"
                  class="d-flex flex-column align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
-                <span v-if="type == 'reserved'">There aren't any jobs in progress.</span>
+                <span v-if="nameSearchPhrase">There aren't any jobs matching your search.</span>
+                <span v-else-if="type == 'reserved'">There aren't any jobs in progress.</span>
                 <span v-else-if="type == 'pending'">There aren't any pending jobs.</span>
                 <span v-else-if="type == 'scheduled'">There aren't any scheduled jobs.</span>
                 <span v-else-if="type == 'retries'">There aren't any jobs waiting to be retried.</span>

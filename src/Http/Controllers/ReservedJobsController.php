@@ -63,6 +63,8 @@ class ReservedJobsController extends Controller
     {
         $job->payload = $this->decodePayload($job->payload);
 
+        $job->arguments = json_decode($job->arguments ?? '');
+
         return $job;
     }
 }

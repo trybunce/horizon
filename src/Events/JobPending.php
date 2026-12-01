@@ -12,16 +12,25 @@ class JobPending extends RedisEvent
     public $delay;
 
     /**
+     * The captured job arguments.
+     *
+     * @var array|null
+     */
+    public $arguments;
+
+    /**
      * Create a new event instance.
      *
      * @param  string  $payload
      * @param  int|null  $delay
+     * @param  array|null  $arguments
      * @return void
      */
-    public function __construct($payload, $delay = null)
+    public function __construct($payload, $delay = null, $arguments = null)
     {
         parent::__construct($payload);
 
         $this->delay = $delay;
+        $this->arguments = $arguments;
     }
 }

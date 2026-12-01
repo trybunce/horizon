@@ -52,6 +52,8 @@ class JobsController extends Controller
 
         $job->previous_attempts = json_decode($job->previous_attempts ?? '[]') ?: [];
 
+        $job->arguments = json_decode($job->arguments ?? '');
+
         return $job;
     }
 }

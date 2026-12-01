@@ -33,6 +33,10 @@ class Tags
             return $tags;
         }
 
+        if (! config('horizon.auto_tags', true)) {
+            return [];
+        }
+
         return static::modelsFor(static::targetsFor($job))
             ->map(fn ($model) => get_class($model).':'.$model->getKey())
             ->all();

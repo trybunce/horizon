@@ -7,7 +7,6 @@ use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Laravel\Horizon\Alerts\AlertManager;
 use Laravel\Horizon\Contracts\CountsFailedJobsByQueue;
@@ -15,6 +14,7 @@ use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\ListsJobsByState;
 use Laravel\Horizon\Contracts\RecordsPushedQueues;
 use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\JobSearch;
 use Laravel\Horizon\LuaScripts;
 use Laravel\Horizon\MasterSupervisor;
 
@@ -38,7 +38,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
         'reserved_at', 'delay', 'available_at', 'delay_type', 'pid', 'host',
-        'previous_attempts',
+        'previous_attempts', 'arguments',
     ];
 
     /**
@@ -312,10 +312,10 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         $queues = app(QueueFactory::class)->connection($connection);
 
         return $this->paginateMatching(function ($start, $stop) use ($queues, $connection, $queue) {
-            return array_map(
+            return $this->withStoredArguments(array_map(
                 fn ($payload) => $this->jobFromPayload($connection, $queue, $payload),
                 $queues->readyPayloads($queue, $start, $stop)
-            );
+            ));
         }, $filters, $afterIndex);
     }
 
@@ -419,6 +419,10 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         $size = empty($filters) ? 50 : 200;
         $jobs = [];
 
+        if (isset($filters['name'])) {
+            $filters['name'] = new JobSearch($filters['name']);
+        }
+
         while (count($jobs) < 50 && ! empty($entries = $chunk($index, $index + $size - 1))) {
             foreach ($entries as $job) {
                 if ($job && $this->matchesFilters($job, $filters)) {
@@ -442,7 +446,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      * Determine if the given job matches the given filters.
      *
      * @param  object  $job
-     * @param  array  $filters
+     * @param  array{queue?: string, name?: \Laravel\Horizon\JobSearch, delay_type?: string}  $filters
      * @return bool
      */
     protected function matchesFilters($job, array $filters)
@@ -451,7 +455,8 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
             return false;
         }
 
-        if (isset($filters['name']) && ! Str::contains((string) $job->name, $filters['name'], true)) {
+        if (isset($filters['name']) &&
+            ! $filters['name']->matches((string) $job->name, json_decode($job->arguments ?? 'null', true))) {
             return false;
         }
 
@@ -484,6 +489,33 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
             'status' => 'pending',
             'payload' => $payload,
         ]);
+    }
+
+    /**
+     * Add the arguments stored with each job to the given job records built from raw payloads.
+     *
+     * @param  array<int, object|null>  $jobs
+     * @return array<int, object|null>
+     */
+    protected function withStoredArguments(array $jobs)
+    {
+        $records = array_values(array_filter($jobs, fn ($job) => $job && is_string($job->id)));
+
+        if (empty($records)) {
+            return $jobs;
+        }
+
+        $arguments = array_values($this->pipeline(function ($pipe) use ($records) {
+            foreach ($records as $job) {
+                $pipe->hget($job->id, 'arguments');
+            }
+        }));
+
+        foreach ($records as $index => $job) {
+            $job->arguments = is_string($arguments[$index] ?? null) ? $arguments[$index] : null;
+        }
+
+        return $jobs;
     }
 
     /**
@@ -583,11 +615,12 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      * @param  string  $connection
      * @param  string  $queue
      * @param  \Laravel\Horizon\JobPayload  $payload
+     * @param  array|null  $arguments
      * @return void
      */
-    public function pushed($connection, $queue, JobPayload $payload)
+    public function pushed($connection, $queue, JobPayload $payload, $arguments = null)
     {
-        $this->pipeline(function ($pipe) use ($connection, $queue, $payload) {
+        $this->pipeline(function ($pipe) use ($connection, $queue, $payload, $arguments) {
             $this->storeJobReference($pipe, 'recent_jobs', $payload);
             $this->storeJobReference($pipe, 'pending_jobs', $payload);
 
@@ -602,7 +635,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
                 'payload' => $payload->value,
                 'created_at' => $time,
                 'updated_at' => $time,
-            ]);
+            ] + (is_null($arguments) ? [] : ['arguments' => json_encode($arguments)]));
 
             $pipe->expireat(
                 $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()

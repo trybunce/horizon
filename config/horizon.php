@@ -213,6 +213,52 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Automatic Tags
+    |--------------------------------------------------------------------------
+    |
+    | Horizon automatically tags jobs with the Eloquent models attached to
+    | them. You may disable this to keep only the tags your jobs declare
+    | explicitly in their "tags" methods, saving reflection on dispatch.
+    |
+    */
+
+    'auto_tags' => env('HORIZON_AUTO_TAGS', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Job Arguments
+    |--------------------------------------------------------------------------
+    |
+    | Horizon stores a short summary of each job's arguments when the job is
+    | dispatched so they may be shown and searched in the dashboard. Only
+    | public properties of objects nested inside a job are ever captured.
+    | Any argument whose name contains a "hidden" value, ignoring case and
+    | separators, is masked at any depth. This list replaces the default.
+    | The limits keep the stored summary small. Use zero for no limit.
+    |
+    */
+
+    'job_arguments' => [
+        'enabled' => env('HORIZON_JOB_ARGUMENTS', true),
+
+        'hidden' => [
+            'password', 'secret', 'token', 'api_key', 'apikey', 'authorization',
+            'credit_card', 'card_number', 'cvv', 'private_key', 'pass', 'pwd',
+            'credential', 'bearer', 'cookie', 'session', 'auth', 'access_key', 'signing_key',
+        ],
+
+        'ignored' => [
+            // 'logger',
+        ],
+
+        'max_depth' => 4,
+        'max_items' => 25,
+        'max_string' => 200,
+        'max_length' => 4096,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Metrics
     |--------------------------------------------------------------------------
     |
