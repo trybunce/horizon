@@ -74,10 +74,12 @@ class RecordAttemptException
             return;
         }
 
+        $timeout = $event->timeout ?? null;
+
         $this->record($event->job, [
             'type' => 'timeout',
             'class' => TimeoutExceededException::class,
-            'message' => "Job timed out after {$event->timeout}s",
+            'message' => $timeout === null ? 'Job timed out' : "Job timed out after {$timeout}s",
             'trace' => null,
         ]);
     }

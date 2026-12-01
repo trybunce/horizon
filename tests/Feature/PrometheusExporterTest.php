@@ -506,7 +506,9 @@ PROMETHEUS, preg_replace('/^(horizon_scrape_duration_seconds) [0-9.e+-]+$/m', '$
 
         $redis = $queue->getConnection();
 
-        $key = fn ($name) => (fn () => $this->getQueueRedisKey($name))->call($queue);
+        $key = fn ($name) => (fn () => method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($name)
+            : $this->getQueue($name))->call($queue);
 
         $redis->rpush($key('default'), json_encode(['uuid' => 'a', 'pushedAt' => static::NOW - 12.5]));
         $redis->rpush($key('default'), json_encode(['uuid' => 'b', 'pushedAt' => static::NOW - 2]));
