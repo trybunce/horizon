@@ -330,6 +330,80 @@ class AlertManager
     }
 
     /**
+     * Get the alerts that are pending, held, sent or resolving, keyed by alert key.
+     *
+     * @return array<string, \Laravel\Horizon\Alerts\AlertState>
+     */
+    public function firing()
+    {
+        return $this->alerts->states();
+    }
+
+    /**
+     * Forget the given firing alert, or all of them, without sending recoveries.
+     *
+     * If the condition is still there, the alert starts over as a new firing on the next run.
+     *
+     * @param  string|null  $key
+     * @param  string|null  $by
+     * @return int
+     */
+    public function clear($key = null, $by = null)
+    {
+        $now = CarbonImmutable::now()->getTimestamp();
+
+        $states = is_null($key) ? $this->alerts->states() : array_filter([$key => $this->alerts->find($key)]);
+
+        foreach ($states as $state) {
+            $this->alerts->forget($state->alert->key);
+
+            if (! is_null($state->firingAt)) {
+                $this->alerts->recordHistory($state, 'cleared', $now, $by);
+            }
+        }
+
+        return count($states);
+    }
+
+    /**
+     * Get the quiet window that holds notifications back, if one is active.
+     *
+     * @return array{until: int, reason: string|null, by: string|null, started_at: int}|null
+     */
+    public function quietWindow()
+    {
+        return $this->alerts->quietWindow(CarbonImmutable::now()->getTimestamp());
+    }
+
+    /**
+     * End the quiet window now, so what still fires is sent on the next run.
+     *
+     * @return void
+     */
+    public function endQuietWindow()
+    {
+        $this->alerts->endQuietWindow();
+    }
+
+    /**
+     * Send a test alert of the given severity down its route, whatever the alerts settings.
+     *
+     * @param  string  $severity
+     * @return array{channels: array<int, string>, sent: array<int, string>, failed: array<string, string>}
+     */
+    public function sendTest($severity = 'critical')
+    {
+        $alert = new Alert(
+            'test:'.$severity, 'test', $severity, 'Test alert',
+            "This is a test alert from Horizon. If you can read it, [{$severity}] alerts reach you here.",
+            ['severity' => $severity], url(trim((string) config('horizon.path'), '/').'/alerts')
+        );
+
+        return ['channels' => array_keys($this->notifier->channelsFor($severity))]
+            + $this->notifier->send($alert, 'firing', false, 0, true);
+    }
+
+    /**
      * Carry out the action decided for an alert and store its new state.
      *
      * @param  \Laravel\Horizon\Alerts\AlertState|null  $previous
