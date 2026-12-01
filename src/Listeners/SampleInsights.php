@@ -66,7 +66,7 @@ class SampleInsights
 
         $this->cpu[$supervisor->name] = $measured ? array_map(fn ($process) => $process['cpu'], $usage) : null;
 
-        $cpu = collect($usage)->sum(fn ($process, $pid) => max($process['cpu'] - ($previous[$pid] ?? 0), 0));
+        $cpu = collect($usage)->map(fn ($process, $pid) => max($process['cpu'] - ($previous[$pid] ?? 0), 0))->sum();
 
         app(InsightsRepository::class)->recordSupervisorSample($supervisor->name, [
             'memory' => (int) round($supervisor->memoryUsage() * 1024 * 1024),
