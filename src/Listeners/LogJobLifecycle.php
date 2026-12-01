@@ -219,10 +219,12 @@ class LogJobLifecycle
 
         $willRetry = ! $event->job->hasFailed();
 
+        $timeout = $event->timeout ?? null;
+
         $this->logger->job(
             'warning', 'job.timed_out', new JobPayload($event->job->getReservedJob()), $event->connectionName, $event->job->getQueue(),
-            "timed out after {$event->timeout}s on [{$event->job->getQueue()}] and ".($willRetry ? 'will be retried' : 'was marked as failed'),
-            ['timeout' => $event->timeout, 'will_retry' => $willRetry]
+            'timed out'.($timeout === null ? '' : " after {$timeout}s")." on [{$event->job->getQueue()}] and ".($willRetry ? 'will be retried' : 'was marked as failed'),
+            ['timeout' => $timeout, 'will_retry' => $willRetry]
         );
     }
 
