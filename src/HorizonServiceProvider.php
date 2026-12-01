@@ -77,6 +77,7 @@ class HorizonServiceProvider extends ServiceProvider
         }
 
         $this->registerPrometheusRoute();
+        $this->registerMcpRoute();
 
         Route::group([
             'domain' => config('horizon.domain', null),
@@ -114,6 +115,36 @@ class HorizonServiceProvider extends ServiceProvider
 
             Route::get('/'.trim($path, '/'), [Http\Controllers\PrometheusController::class, 'index'])
                 ->name('horizon.prometheus');
+        });
+    }
+
+    /**
+     * Register the route of the MCP web server, if it is enabled.
+     *
+     * The route is registered before the dashboard's catch-all route and outside its middleware
+     * group, as agents send no session or CSRF token. The configured middleware authenticate
+     * the agent first, then the viewHorizon gate decides if it may read Horizon's data.
+     *
+     * @return void
+     */
+    protected function registerMcpRoute()
+    {
+        if (! $this->mcpServerEnabled() || ! config('horizon.mcp.web.enabled', false)) {
+            return;
+        }
+
+        Route::group([
+            'domain' => config('horizon.mcp.web.domain') ?: config('horizon.domain'),
+            'middleware' => [
+                ...(array) config('horizon.mcp.web.middleware', []),
+                Http\Middleware\Authenticate::class,
+            ],
+        ], function () {
+            $path = config('horizon.mcp.web.path') ?: trim((string) config('horizon.path'), '/').'/mcp';
+
+            $this->app->make(Registrar::class)
+                ->web('/'.trim($path, '/'), HorizonServer::class)
+                ->name('horizon.mcp');
         });
     }
 

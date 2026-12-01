@@ -463,10 +463,23 @@ return [
     | few limits such as tries and timeout. Exceptions are cut to the given
     | number of characters unless the agent asks for the full stack trace.
     |
+    | The web server serves the same tools over HTTP. The path defaults to
+    | "mcp" below the Horizon path and the domain to Horizon's domain. The
+    | middleware run first, e.g. ['auth:sanctum'], then the viewHorizon gate
+    | refuses anyone it does not allow (403). In the "local" environment the
+    | gate admits everyone, so never enable the web server on a reachable
+    | machine while APP_ENV is "local".
+    |
     */
 
     'mcp' => [
         'enabled' => env('HORIZON_MCP_ENABLED', true),
+        'web' => [
+            'enabled' => env('HORIZON_MCP_WEB_ENABLED', false),
+            'path' => env('HORIZON_MCP_PATH'),
+            'domain' => env('HORIZON_MCP_DOMAIN'),
+            'middleware' => [],
+        ],
         'exception_length' => 4000,
     ],
 
