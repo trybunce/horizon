@@ -11,7 +11,10 @@
                 Delayed
             </small>
 
-            <br>
+            <small v-if="argumentsSummary(job.arguments)" class="d-block text-muted text-break" :title="argumentsSummary(job.arguments, 25)">
+                {{ argumentsSummary(job.arguments) }}
+            </small>
+            <br v-else>
 
             <small class="text-muted">
                 Queue: {{job.queue}}

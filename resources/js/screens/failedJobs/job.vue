@@ -171,6 +171,16 @@
             </div>
         </div>
 
+        <div class="card overflow-hidden mt-4" v-if="ready && job.arguments && Object.keys(job.arguments).length">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <h2 class="h6 m-0">Arguments</h2>
+            </div>
+
+            <div class="card-body code-bg text-white">
+                <vue-json-pretty :data="job.arguments"></vue-json-pretty>
+            </div>
+        </div>
+
         <div class="card overflow-hidden mt-4" v-if="ready">
             <div class="card-header d-flex align-items-center justify-content-between">
                 <h2 class="h6 m-0">Exception</h2>

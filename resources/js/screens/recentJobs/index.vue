@@ -7,6 +7,8 @@
          */
         data() {
             return {
+                searchQuery: '',
+                searchTimeout: null,
                 ready: false,
                 loadingNewEntries: false,
                 hasNewEntries: false,
@@ -48,6 +50,16 @@
                 this.loadJobs();
             },
 
+            searchQuery() {
+                clearTimeout(this.searchTimeout);
+
+                this.searchTimeout = setTimeout(() => {
+                    this.page = 1;
+
+                    this.loadJobs();
+                }, 500);
+            },
+
             '$root.autoLoadsNewEntries'(autoLoadsNewEntries) {
                 if (autoLoadsNewEntries && this.hasNewEntries) {
                     this.hasNewEntries = false;
@@ -65,7 +77,9 @@
                     this.ready = false;
                 }
 
-                this.$http.get(Horizon.basePath + '/api/jobs/' + this.$route.params.type + '?starting_at=' + starting + '&limit=' + this.perPage)
+                const searchQuery = this.searchQuery ? '&name=' + encodeURIComponent(this.searchQuery) : '';
+
+                this.$http.get(Horizon.basePath + '/api/jobs/' + this.$route.params.type + '?starting_at=' + starting + '&limit=' + this.perPage + searchQuery)
                     .then(response => {
                         if (!this.$root.autoLoadsNewEntries && refreshing && this.jobs.length && response.data.jobs[0]?.id !== this.jobs[0]?.id) {
                             this.hasNewEntries = true;
@@ -154,6 +168,16 @@
                 <h2 class="h6 m-0" v-if="$route.params.type == 'pending'">Pending Jobs</h2>
                 <h2 class="h6 m-0" v-if="$route.params.type == 'completed'">Completed Jobs</h2>
                 <h2 class="h6 m-0" v-if="$route.params.type == 'silenced'">Silenced Jobs</h2>
+
+                <div class="form-control-with-icon" style="min-width: 16rem;">
+                    <div class="icon-wrapper">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
+                            <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+                        </svg>
+                    </div>
+
+                    <input type="text" class="form-control w-100" v-model="searchQuery" placeholder="SendInvoice checkout_id: 3" title="Search by class name, argument name or value, or key: value">
+                </div>
             </div>
 
             <div v-if="!ready"
@@ -168,7 +192,8 @@
 
             <div v-if="ready && jobs.length == 0"
                  class="d-flex flex-column align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
-                <span v-if="$route.params.type == 'pending'">There aren't any pending jobs.</span>
+                <span v-if="searchQuery">There aren't any jobs matching your search.</span>
+                <span v-else-if="$route.params.type == 'pending'">There aren't any pending jobs.</span>
                 <span v-else-if="$route.params.type == 'completed'">There aren't any completed jobs.</span>
                 <span v-else-if="$route.params.type == 'silenced'">There aren't any silenced jobs.</span>
                 <span v-else>There aren't any jobs.</span>

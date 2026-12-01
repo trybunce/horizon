@@ -6,6 +6,7 @@
         data() {
             return {
                 tagSearchPhrase: '',
+                searchQuery: '',
                 searchTimeout: null,
                 ready: false,
                 loadingNewEntries: false,
@@ -47,6 +48,16 @@
                 }, 500);
             },
 
+            searchQuery() {
+                clearTimeout(this.searchTimeout);
+
+                this.searchTimeout = setTimeout(() => {
+                    this.page = 1;
+
+                    this.loadJobs();
+                }, 500);
+            },
+
             '$root.autoLoadsNewEntries'(autoLoadsNewEntries) {
                 if (autoLoadsNewEntries && this.hasNewEntries) {
                     this.hasNewEntries = false;
@@ -66,7 +77,9 @@
 
                 var tagQuery = this.tagSearchPhrase ? 'tag=' + this.tagSearchPhrase + '&' : '';
 
-                this.$http.get(Horizon.basePath + '/api/jobs/failed?' + tagQuery + 'starting_at=' + starting)
+                var searchQuery = this.searchQuery ? 'name=' + encodeURIComponent(this.searchQuery) + '&' : '';
+
+                this.$http.get(Horizon.basePath + '/api/jobs/failed?' + tagQuery + searchQuery + 'starting_at=' + starting)
                     .then(response => {
                         if (!this.$root.autoLoadsNewEntries && refreshing && !response.data.jobs.length) {
                             this.ready = true;
@@ -204,14 +217,26 @@
             <div class="card-header d-flex align-items-center justify-content-between">
                 <h2 class="h6 m-0">Failed Jobs</h2>
 
-                <div class="form-control-with-icon">
-                    <div class="icon-wrapper">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
-                            <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
-                        </svg>
+                <div class="d-flex gap-2">
+                    <div class="form-control-with-icon" style="min-width: 16rem;">
+                        <div class="icon-wrapper">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
+                                <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+                            </svg>
+                        </div>
+
+                        <input type="text" class="form-control w-100" v-model="searchQuery" :disabled="!!tagSearchPhrase" placeholder="SendInvoice checkout_id: 3" title="Search by class name, argument name or value, or key: value">
                     </div>
 
-                    <input type="text" class="form-control w-100" v-model="tagSearchPhrase" placeholder="Search Tags">
+                    <div class="form-control-with-icon">
+                        <div class="icon-wrapper">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon">
+                                <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+                            </svg>
+                        </div>
+
+                        <input type="text" class="form-control w-100" v-model="tagSearchPhrase" :disabled="!!searchQuery" placeholder="Search Tags">
+                    </div>
                 </div>
             </div>
 
@@ -225,7 +250,8 @@
 
 
             <div v-if="ready && jobs.length == 0" class="d-flex flex-column align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
-                <span>There aren't any failed jobs.</span>
+                <span v-if="searchQuery">There aren't any failed jobs matching your search.</span>
+                <span v-else>There aren't any failed jobs.</span>
             </div>
 
             <table v-if="ready && jobs.length > 0" class="table table-hover mb-0">
@@ -257,7 +283,10 @@
                             Retried
                         </small>
 
-                        <br>
+                        <small v-if="argumentsSummary(job.arguments)" class="d-block text-muted text-break" :title="argumentsSummary(job.arguments, 25)">
+                            {{ argumentsSummary(job.arguments) }}
+                        </small>
+                        <br v-else>
 
                         <small class="text-muted">
                             Queue: {{job.queue}}
