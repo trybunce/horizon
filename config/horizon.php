@@ -141,6 +141,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Automatic Tags
+    |--------------------------------------------------------------------------
+    |
+    | Horizon automatically tags jobs with the Eloquent models attached to
+    | them. You may disable this to keep only the tags your jobs declare
+    | explicitly in their "tags" methods, saving reflection on dispatch.
+    |
+    */
+
+    'auto_tags' => env('HORIZON_AUTO_TAGS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Job Arguments
     |--------------------------------------------------------------------------
     |

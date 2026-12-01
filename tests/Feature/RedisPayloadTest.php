@@ -160,6 +160,39 @@ class RedisPayloadTest extends IntegrationTest
         $this->assertEquals(['mytag', FakeModel::class.':42'], $JobPayload->decoded['tags']);
     }
 
+    public function test_model_tags_are_not_added_when_auto_tags_are_disabled()
+    {
+        config(['horizon.auto_tags' => false]);
+
+        $first = new FakeModel;
+        $first->id = 1;
+
+        $JobPayload = new JobPayload(json_encode(['id' => 1, 'tags' => ['mytag']]));
+        $JobPayload->prepare(new FakeJobWithEloquentModel($first, $first));
+        $this->assertEquals(['mytag'], $JobPayload->decoded['tags']);
+
+        $JobPayload = new JobPayload(json_encode(['id' => 1]));
+        $JobPayload->prepare(new FakeJobWithEloquentCollection(new EloquentCollection([$first])));
+        $this->assertEquals([], $JobPayload->decoded['tags']);
+
+        $JobPayload = new JobPayload(json_encode(['id' => 1]));
+        $JobPayload->prepare(new CallQueuedListener(FakeListener::class, 'handle', [new FakeEventWithModel(5)]));
+        $this->assertEquals(['listenerTag1', 'listenerTag2'], $JobPayload->decoded['tags']);
+    }
+
+    public function test_explicit_tags_are_kept_when_auto_tags_are_disabled()
+    {
+        config(['horizon.auto_tags' => false]);
+
+        $JobPayload = new JobPayload(json_encode(['id' => 1]));
+        $JobPayload->prepare(new FakeJobWithTagsMethod);
+        $this->assertEquals(['first', 'second'], $JobPayload->decoded['tags']);
+
+        $JobPayload = new JobPayload(json_encode(['id' => 1]));
+        $JobPayload->prepare(new CallQueuedListener(FakeListener::class, 'handle', [new FakeEvent()]));
+        $this->assertEquals(['listenerTag1', 'listenerTag2', 'eventTag1', 'eventTag2'], $JobPayload->decoded['tags']);
+    }
+
     public function test_jobs_can_have_tags_method_to_override_auto_tagging()
     {
         $JobPayload = new JobPayload(json_encode(['id' => 1]));
