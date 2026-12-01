@@ -31,6 +31,9 @@ class MiddlewareJob implements ShouldQueue
 
     public function middleware()
     {
+        // Laravel 10 throttles exceptions for a number of minutes instead of seconds...
+        $decay = property_exists(ThrottlesExceptions::class, 'decaySeconds') ? 60 : 1;
+
         return match ($this->scenario) {
             'rate_limited' => [new RateLimited('test')],
             'rate_limited_drop' => [(new RateLimited('test'))->dontRelease()],
@@ -38,9 +41,9 @@ class MiddlewareJob implements ShouldQueue
             'framework_rate_limited' => [new FrameworkRateLimited('test')],
             'overlap' => [(new WithoutOverlapping('shared'))->releaseAfter(30)->expireAfter(300)],
             'overlap_drop' => [(new WithoutOverlapping('shared'))->dontRelease()],
-            'throttle' => [new ThrottlesExceptions(1, 60)],
-            'throttle_delete' => [(new ThrottlesExceptions(1, 60))->deleteWhen(RuntimeException::class)],
-            'throttle_redis' => [(new ThrottlesExceptionsWithRedis(1, 60))->by('upstream')],
+            'throttle' => [new ThrottlesExceptions(1, $decay)],
+            'throttle_delete' => [(new ThrottlesExceptions(1, $decay))->deleteWhen(RuntimeException::class)],
+            'throttle_redis' => [(new ThrottlesExceptionsWithRedis(1, $decay))->by('upstream')],
         };
     }
 

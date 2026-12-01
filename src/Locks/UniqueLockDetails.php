@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Locks;
 
 use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -12,6 +13,7 @@ use Illuminate\Events\CallQueuedListener;
 use Illuminate\Log\Context\Repository as ContextRepository;
 use Illuminate\Support\Carbon;
 use ReflectionClass;
+use ReflectionMethod;
 use Throwable;
 
 class UniqueLockDetails
@@ -89,7 +91,7 @@ class UniqueLockDetails
         $uniqueId = method_exists($job, 'uniqueId') ? $job->uniqueId() : ($job->uniqueId ?? '');
 
         return [
-            'key' => UniqueLock::getKey($job),
+            'key' => $this->key($job),
             'id' => (string) $uniqueId,
             'owner' => null,
             'store' => $this->storeName($job),
@@ -98,6 +100,25 @@ class UniqueLockDetails
             'encrypted' => $job instanceof ShouldBeEncrypted || (isset($job->shouldBeEncrypted) && $job->shouldBeEncrypted),
             'at' => Carbon::now()->getTimestamp(),
         ];
+    }
+
+    /**
+     * Get the cache key of the unique lock of the given job.
+     *
+     * Laravel 10 builds the key in a protected method of the unique lock, so it is called on a lock instance.
+     *
+     * @param  mixed  $job
+     * @return string
+     */
+    public function key($job)
+    {
+        if (is_callable([UniqueLock::class, 'getKey'])) {
+            return UniqueLock::getKey($job);
+        }
+
+        return (new ReflectionMethod(UniqueLock::class, 'getKey'))->invoke(
+            new UniqueLock($this->container->make(Cache::class)), $job
+        );
     }
 
     /**

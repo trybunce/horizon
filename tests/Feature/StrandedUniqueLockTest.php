@@ -2,15 +2,16 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
-use Illuminate\Bus\UniqueLock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
+use Laravel\Horizon\Tests\Feature\Concerns\InteractsWithUniqueLocks;
 use Laravel\Horizon\Tests\IntegrationTest;
 
 class StrandedUniqueLockTest extends IntegrationTest
 {
-    use CapturesJobLogs;
+    use CapturesJobLogs, InteractsWithUniqueLocks;
 
     protected function getEnvironmentSetUp($app)
     {
@@ -23,6 +24,8 @@ class StrandedUniqueLockTest extends IntegrationTest
 
     public function test_lock_is_released_when_the_job_fails_before_it_runs()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UniqueUntilProcessingJob::dispatch('a');
 
         $this->travel(120)->seconds();
@@ -41,6 +44,8 @@ class StrandedUniqueLockTest extends IntegrationTest
 
     public function test_lock_of_a_newer_dispatch_is_left_alone()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UniqueUntilProcessingJob::dispatch('a');
 
         Cache::lock($this->key('a'))->forceRelease();
@@ -75,6 +80,8 @@ class StrandedUniqueLockTest extends IntegrationTest
 
     public function test_lock_is_kept_and_reported_when_releasing_is_disabled()
     {
+        $this->requireUniqueLockOwners();
+
         config(['horizon.release_stranded_unique_locks' => false]);
 
         Jobs\UniqueUntilProcessingJob::dispatch('a');
@@ -93,9 +100,11 @@ class StrandedUniqueLockTest extends IntegrationTest
 
     public function test_lock_owner_is_read_from_the_cache_when_the_job_does_not_carry_it()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UnqueueableUniqueJob::dispatch();
 
-        $key = UniqueLock::getKey(new Jobs\UnqueueableUniqueJob);
+        $key = app(UniqueLockDetails::class)->key(new Jobs\UnqueueableUniqueJob);
 
         $this->travel(120)->seconds();
         $this->work();
@@ -130,7 +139,7 @@ class StrandedUniqueLockTest extends IntegrationTest
 
     protected function key($id)
     {
-        return UniqueLock::getKey(new Jobs\UniqueUntilProcessingJob($id));
+        return app(UniqueLockDetails::class)->key(new Jobs\UniqueUntilProcessingJob($id));
     }
 
     protected function lockIsHeld($key)

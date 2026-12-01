@@ -116,9 +116,25 @@ trait RecordsThrottledExceptions
     {
         return [
             'limit' => $this->maxAttempts,
-            'window' => $this->decaySeconds,
+            'window' => $this->throttleWindow(),
             'release_after' => $this->retryAfterMinutes instanceof Closure ? null : $this->retryAfterMinutes * 60,
             'by_job' => $this->byJob,
         ];
+    }
+
+    /**
+     * Get the number of seconds the throttle counts exceptions for.
+     *
+     * Laravel 10 counts them in minutes.
+     *
+     * @return int
+     */
+    protected function throttleWindow()
+    {
+        if (property_exists($this, 'decaySeconds')) {
+            return $this->decaySeconds;
+        }
+
+        return $this->decayMinutes * 60; // @phpstan-ignore-line
     }
 }
