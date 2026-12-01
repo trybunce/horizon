@@ -36,6 +36,26 @@ LUA;
     }
 
     /**
+     * Get the Lua script for pushing a job onto the front of the queue.
+     *
+     * KEYS[1] - The queue to push the job onto, for example: queues:foo
+     * KEYS[2] - The notification list for the queue we are pushing jobs onto, for example: queues:foo:notify
+     * ARGV[1] - The job payload
+     *
+     * @return string
+     */
+    public static function pushToFront()
+    {
+        return <<<'LUA'
+            -- Push the job onto the front of the queue...
+            redis.call('lpush', KEYS[1], ARGV[1])
+
+            -- Push a notification onto the "notify" queue...
+            redis.call('rpush', KEYS[2], 1)
+LUA;
+    }
+
+    /**
      * Get the Lua script for purging recent and pending jobs off of the queue.
      *
      * KEYS[1] - The name of the recent jobs sorted set

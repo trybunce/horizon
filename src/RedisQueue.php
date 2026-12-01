@@ -72,7 +72,9 @@ class RedisQueue extends BaseQueue
             function ($payload, $queue) use ($job) {
                 $this->lastPushed = $job;
 
-                return $this->pushRaw($payload, $queue);
+                return $this->shouldPushToFront($job)
+                    ? $this->pushRawOnFront($payload, $queue)
+                    : $this->pushRaw($payload, $queue);
             }
         );
     }
@@ -97,6 +99,43 @@ class RedisQueue extends BaseQueue
         $this->event($this->getQueue($queue), new JobPushed($payload->value));
 
         return $payload->id();
+    }
+
+    /**
+     * Push a raw payload onto the front of the queue.
+     *
+     * @param  string  $payload
+     * @param  string|null  $queue
+     * @return mixed
+     */
+    public function pushRawOnFront($payload, $queue = null)
+    {
+        $payload = (new JobPayload($payload))->prepare($this->lastPushed);
+
+        $this->event($this->getQueue($queue), new JobPending($payload->value));
+
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        $this->getConnection()->eval(
+            LuaScripts::pushToFront(), 2, $key, $key.':notify', $payload->value
+        );
+
+        $this->event($this->getQueue($queue), new JobPushed($payload->value));
+
+        return $payload->id();
+    }
+
+    /**
+     * Determine if the given job should be pushed onto the front of the queue.
+     *
+     * @param  object|string  $job
+     * @return bool
+     */
+    protected function shouldPushToFront($job)
+    {
+        return is_object($job) && ($job->pushToFront ?? false) === true;
     }
 
     /**
