@@ -222,6 +222,11 @@ class LockIndex extends InsightRepository
             return 'job_missing';
         }
 
+        // An overlap lock is only held while its job runs, so a job that is no longer running strands it...
+        if (($entry['kind'] ?? 'unique') === 'overlap') {
+            return $job['status'] === 'reserved' ? 'held' : 'stranded';
+        }
+
         if (in_array($job['status'], ['completed', 'failed'])) {
             return 'stranded';
         }

@@ -25,7 +25,7 @@
 
                 <div class="row mb-2">
                     <div class="col-md-2 text-muted">Type</div>
-                    <div class="col">{{ upperFirst(attempt.type) }}</div>
+                    <div class="col">{{ upperFirst(attempt.type.replace(/_/g, ' ')) }}</div>
                 </div>
 
                 <div class="row mb-2">

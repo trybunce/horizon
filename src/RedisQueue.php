@@ -13,6 +13,7 @@ use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Locks\LockStats;
 use Laravel\Horizon\Locks\UniqueLockDetails;
 
 class RedisQueue extends BaseQueue
@@ -190,8 +191,22 @@ class RedisQueue extends BaseQueue
 
         $payload['id'] = $payload['uuid'];
 
-        if (is_object($job) && isset($this->container) &&
-            ($lock = $this->container->make(UniqueLockDetails::class)->forDispatch($job))) {
+        return is_object($job) && isset($this->container)
+            ? $this->recordLocks($job, $payload, $queue)
+            : $payload;
+    }
+
+    /**
+     * Record the unique lock and debounce the given job took while being dispatched.
+     *
+     * @param  object  $job
+     * @param  array  $payload
+     * @param  string|null  $queue
+     * @return array
+     */
+    protected function recordLocks($job, array $payload, $queue)
+    {
+        if ($lock = $this->container->make(UniqueLockDetails::class)->forDispatch($job)) {
             $payload['uniqueLock'] = $lock;
 
             // Until the job is seen on the queue, the lock is not linked to it...
@@ -199,6 +214,17 @@ class RedisQueue extends BaseQueue
                 $lock, $payload['uuid'], $payload['displayName'] ?? null, $this->getConnectionName(),
                 Str::replaceFirst('queues:', '', $queue ?: $this->default), false
             );
+        }
+
+        if (! empty($job->debounceOwner ?? '')) {
+            $stats = $this->container->make(LockStats::class);
+
+            $stats->recordDebounce($payload['displayName'] ?? get_class($job), 'queued');
+
+            // A debounced job is only queued without a delay when its maximum wait ran out...
+            if (($job->delay ?? null) === 0) {
+                $stats->recordDebounce($payload['displayName'] ?? get_class($job), 'forced');
+            }
         }
 
         return $payload;

@@ -17,6 +17,7 @@ use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\Exceptions\RetryWindowExpired;
 use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\Locks\DebouncedJobs;
 use Laravel\Horizon\ReleaseReasons;
 
 class LogJobLifecycle
@@ -147,7 +148,7 @@ class LogJobLifecycle
      */
     public function completed(JobDeleted $event)
     {
-        if ($event->job->hasFailed()) {
+        if ($event->job->hasFailed() || app(DebouncedJobs::class)->has($event->job)) {
             return;
         }
 
@@ -165,14 +166,16 @@ class LogJobLifecycle
      */
     public function released(JobReleased $event)
     {
+        $context = $this->reasons->context($event->payload->id());
+
         $reason = $this->reasons->pull($event->payload->id());
 
         $delay = $this->secondsUntil($event->delay ?? 0);
 
         $this->logger->job(
-            $reason === 'exception' ? 'warning' : 'info', 'job.released', $event->payload, $event->connectionName, $event->queue,
+            in_array($reason, ['exception', 'throttled_exception']) ? 'warning' : 'info', 'job.released', $event->payload, $event->connectionName, $event->queue,
             "released back to [{$event->queue}] (reason={$reason}, delay={$delay}s)",
-            ['reason' => $reason, 'delay' => $delay]
+            array_merge(['reason' => $reason, 'delay' => $delay], $context)
         );
     }
 

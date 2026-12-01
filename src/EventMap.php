@@ -65,6 +65,10 @@ trait EventMap
             Listeners\LogJobLifecycle::class.'@failedOver',
         ],
 
+        \Illuminate\Queue\Events\JobDebounced::class => [
+            Listeners\RecordDebouncedJob::class,
+        ],
+
         \Illuminate\Queue\Events\UniqueJobSkipped::class => [
             Listeners\RecordSkippedDispatch::class,
         ],
