@@ -70,6 +70,32 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Get a range of the job payloads that are delayed, soonest available first.
+     *
+     * @param  string|null  $queue
+     * @param  int  $start
+     * @param  int  $stop
+     * @return array
+     */
+    public function delayedPayloads($queue, $start, $stop)
+    {
+        return $this->getConnection()->zrange($this->queueKey($queue).':delayed', $start, $stop) ?: [];
+    }
+
+    /**
+     * Get the Redis key of the given queue.
+     *
+     * @param  string|null  $queue
+     * @return string
+     */
+    protected function queueKey($queue)
+    {
+        return method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+    }
+
+    /**
      * Push a new job onto the queue.
      *
      * @param  object|string  $job
