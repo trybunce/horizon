@@ -3,6 +3,7 @@
 namespace Laravel\Horizon;
 
 use Illuminate\Queue\Worker as BaseWorker;
+use Throwable;
 
 class Worker extends BaseWorker
 {
@@ -62,7 +63,60 @@ class Worker extends BaseWorker
     #[\Override]
     protected function getNextJob($connection, $queue)
     {
-        return parent::getNextJob($connection, $this->orderQueues($queue));
+        $queue = $this->orderQueues($queue);
+
+        if (! $this->shouldBlockOnAllQueues($connection, $queue)) {
+            return parent::getNextJob($connection, $queue);
+        }
+
+        // Check every queue without blocking first, so a job waiting on a later queue is not
+        // delayed by blocking on an earlier one. Only when every queue is empty do we block
+        // on all of them at once, and then check them all again once a job has been pushed.
+        $scan = fn () => parent::getNextJob($connection, $queue);
+
+        $job = $connection->scanWithoutBlocking($scan);
+
+        if ($job || $this->shouldQuit || ! $this->waitForScannedQueues($connection)) {
+            return $job;
+        }
+
+        return $connection->scanWithoutBlocking($scan);
+    }
+
+    /**
+     * Determine if the worker should block on all of the given queues at once.
+     *
+     * @param  \Illuminate\Contracts\Queue\Queue  $connection
+     * @param  string  $queue
+     * @return bool
+     */
+    protected function shouldBlockOnAllQueues($connection, $queue)
+    {
+        return $connection instanceof RedisQueue
+            && $connection->blocksWhileWaiting()
+            && str_contains($queue, ',');
+    }
+
+    /**
+     * Wait until a job is pushed onto any of the queues the connection just scanned.
+     *
+     * @param  \Laravel\Horizon\RedisQueue  $connection
+     * @return bool
+     */
+    protected function waitForScannedQueues(RedisQueue $connection)
+    {
+        try {
+            return $connection->waitForScannedQueues();
+        } catch (Throwable $e) {
+            // Handle the failure the same way the parent handles a failed pop...
+            $this->exceptions->report($e);
+
+            $this->stopWorkerIfLostConnection($e);
+
+            $this->sleep(1);
+
+            return false;
+        }
     }
 
     /**
