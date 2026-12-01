@@ -11,6 +11,10 @@ abstract class McpTestCase extends IntegrationTest
 {
     protected function setUp(): void
     {
+        if (! class_exists(McpServiceProvider::class)) {
+            $this->markTestSkipped('The MCP server requires the laravel/mcp package.');
+        }
+
         parent::setUp();
 
         TestResponse::macro('data', function () {
