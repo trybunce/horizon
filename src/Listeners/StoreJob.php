@@ -36,5 +36,11 @@ class StoreJob
         $this->jobs->pushed(
             $event->connectionName, $event->queue, $event->payload
         );
+
+        if ($event->delay > 0 && method_exists($this->jobs, 'delayed')) {
+            $this->jobs->delayed(
+                $event->connectionName, $event->queue, $event->payload, $event->delay
+            );
+        }
     }
 }

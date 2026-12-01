@@ -109,6 +109,10 @@ return [
     | persist the recent and failed jobs. Typically, recent jobs are kept
     | for one hour while all failed jobs are stored for an entire week.
     |
+    | The "reserved" and "delayed" values limit how long a job may stay in
+    | the in progress and delayed views after it was reserved or should
+    | have become available, so jobs lost by crashed workers age out.
+    |
     */
 
     'trim' => [
@@ -118,6 +122,8 @@ return [
         'recent_failed' => 10080,
         'failed' => 10080,
         'monitored' => 10080,
+        'reserved' => 10080,
+        'delayed' => 10080,
     ],
 
     /*

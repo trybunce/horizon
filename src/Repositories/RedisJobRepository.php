@@ -3,14 +3,16 @@
 namespace Laravel\Horizon\Repositories;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Contracts\ListsJobsByState;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\LuaScripts;
 
-class RedisJobRepository implements JobRepository
+class RedisJobRepository implements JobRepository, ListsJobsByState
 {
     use UsesClusterAwarePipeline;
 
@@ -29,7 +31,7 @@ class RedisJobRepository implements JobRepository
     public $keys = [
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
-        'reserved_at', 'delay',
+        'reserved_at', 'delay', 'available_at', 'delay_type',
     ];
 
     /**
@@ -75,6 +77,20 @@ class RedisJobRepository implements JobRepository
     public $monitoredJobExpires;
 
     /**
+     * The number of minutes until reserved jobs that never finished should be purged.
+     *
+     * @var int
+     */
+    public $reservedJobExpires;
+
+    /**
+     * The number of minutes after their available time until delayed jobs should be purged.
+     *
+     * @var int
+     */
+    public $delayedJobExpires;
+
+    /**
      * Create a new repository instance.
      *
      * @param  \Illuminate\Contracts\Redis\Factory  $redis
@@ -89,6 +105,8 @@ class RedisJobRepository implements JobRepository
         $this->failedJobExpires = (int) config('horizon.trim.failed', 10080);
         $this->recentFailedJobExpires = (int) config('horizon.trim.recent_failed', $this->failedJobExpires);
         $this->monitoredJobExpires = (int) config('horizon.trim.monitored', 10080);
+        $this->reservedJobExpires = (int) config('horizon.trim.reserved', 10080);
+        $this->delayedJobExpires = (int) config('horizon.trim.delayed', 10080);
     }
 
     /**
@@ -237,6 +255,175 @@ class RedisJobRepository implements JobRepository
     }
 
     /**
+     * Get a chunk of reserved jobs, longest running first.
+     *
+     * @param  string|int|null  $afterIndex
+     * @return \Illuminate\Support\Collection
+     */
+    public function getReserved($afterIndex = null)
+    {
+        return $this->getMatchingJobs('reserved_jobs', [], $afterIndex);
+    }
+
+    /**
+     * Get a chunk of delayed jobs, soonest available first.
+     *
+     * @param  string|null  $type  "scheduled", "retry" or null for both
+     * @param  string|int|null  $afterIndex
+     * @return \Illuminate\Support\Collection
+     */
+    public function getDelayed($type = null, $afterIndex = null)
+    {
+        $filters = in_array($type, ['scheduled', 'retry'], true) ? ['delay_type' => $type] : [];
+
+        return $this->getMatchingJobs('delayed_jobs', $filters, $afterIndex);
+    }
+
+    /**
+     * Get a chunk of the jobs waiting on the given queue, in the order they will be processed.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  string|int|null  $afterIndex
+     * @return \Illuminate\Support\Collection
+     */
+    public function getPendingForQueue($connection, $queue, $afterIndex = null)
+    {
+        $queues = app(QueueFactory::class)->connection($connection);
+
+        return $this->paginateMatching(function ($start, $stop) use ($queues, $connection, $queue) {
+            return array_map(
+                fn ($payload) => $this->jobFromPayload($connection, $queue, $payload),
+                $queues->readyPayloads($queue, $start, $stop)
+            );
+        }, [], $afterIndex);
+    }
+
+    /**
+     * Get the number of reserved jobs.
+     *
+     * @return int
+     */
+    public function countReserved()
+    {
+        return $this->connection()->zcard('reserved_jobs');
+    }
+
+    /**
+     * Get the number of delayed jobs.
+     *
+     * @return int
+     */
+    public function countDelayed()
+    {
+        return $this->connection()->zcard('delayed_jobs');
+    }
+
+    /**
+     * Get a chunk of the jobs in the given sorted set that match the given filters.
+     *
+     * @param  string  $key
+     * @param  array  $filters
+     * @param  string|int|null  $afterIndex
+     * @return \Illuminate\Support\Collection
+     */
+    protected function getMatchingJobs($key, array $filters, $afterIndex)
+    {
+        return $this->paginateMatching(function ($start, $stop) use ($key) {
+            if (empty($ids = $this->connection()->zrange($key, $start, $stop))) {
+                return [];
+            }
+
+            $records = $this->pipeline(function ($pipe) use ($ids) {
+                foreach ($ids as $id) {
+                    $pipe->hmget($id, $this->keys);
+                }
+            });
+
+            return array_map(function ($record) {
+                $record = is_array($record) ? array_values($record) : null;
+
+                return $record && $record[0] !== null && $record[0] !== false
+                    ? (object) array_combine($this->keys, $record)
+                    : null;
+            }, array_values($records));
+        }, $filters, $afterIndex);
+    }
+
+    /**
+     * Collect a page of jobs that match the given filters, indexed by their position in the source.
+     *
+     * @param  callable(int, int): array  $chunk
+     * @param  array  $filters
+     * @param  string|int|null  $afterIndex
+     * @return \Illuminate\Support\Collection
+     */
+    protected function paginateMatching(callable $chunk, array $filters, $afterIndex)
+    {
+        $index = max(-1, (int) ($afterIndex ?? -1)) + 1;
+        $size = empty($filters) ? 50 : 200;
+        $jobs = [];
+
+        while (count($jobs) < 50 && ! empty($entries = $chunk($index, $index + $size - 1))) {
+            foreach ($entries as $job) {
+                if ($job && $this->matchesFilters($job, $filters)) {
+                    $job->index = $index;
+
+                    $jobs[] = $job;
+                }
+
+                $index++;
+
+                if (count($jobs) === 50) {
+                    break;
+                }
+            }
+        }
+
+        return collect($jobs);
+    }
+
+    /**
+     * Determine if the given job matches the given filters.
+     *
+     * @param  object  $job
+     * @param  array  $filters
+     * @return bool
+     */
+    protected function matchesFilters($job, array $filters)
+    {
+        if (isset($filters['delay_type']) && $job->delay_type !== $filters['delay_type']) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Create a job record from a raw queue payload.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  string  $payload
+     * @return object|null
+     */
+    protected function jobFromPayload($connection, $queue, $payload)
+    {
+        if (! is_array($decoded = json_decode($payload, true))) {
+            return null;
+        }
+
+        return (object) array_merge(array_fill_keys($this->keys, null), [
+            'id' => $decoded['id'] ?? $decoded['uuid'] ?? null,
+            'connection' => $connection,
+            'queue' => $queue,
+            'name' => $decoded['displayName'] ?? null,
+            'status' => 'pending',
+            'payload' => $payload,
+        ]);
+    }
+
+    /**
      * Get a chunk of jobs from the given type set.
      *
      * @param  string  $type
@@ -372,14 +559,43 @@ class RedisJobRepository implements JobRepository
     {
         $time = str_replace(',', '.', microtime(true));
 
-        $this->connection()->hmset(
-            $payload->id(), [
-                'status' => 'reserved',
-                'payload' => $payload->value,
-                'updated_at' => $time,
-                'reserved_at' => $time,
-            ]
-        );
+        $this->pipeline(function ($pipe) use ($connection, $queue, $payload, $time) {
+            $pipe->zadd('reserved_jobs', $time, $payload->id());
+            $this->removeJobReference($pipe, 'delayed_jobs', $payload);
+
+            $pipe->hmset(
+                $payload->id(), [
+                    'id' => $payload->id(),
+                    'connection' => $connection,
+                    'queue' => $queue,
+                    'name' => $payload->decoded['displayName'],
+                    'status' => 'reserved',
+                    'payload' => $payload->value,
+                    'updated_at' => $time,
+                    'reserved_at' => $time,
+                ]
+            );
+
+            $pipe->expireat(
+                $payload->id(), CarbonImmutable::now()->addMinutes($this->reservedJobExpires)->getTimestamp()
+            );
+        });
+    }
+
+    /**
+     * Mark the job as delayed until its delay has passed.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  \Laravel\Horizon\JobPayload  $payload
+     * @param  int  $delay
+     * @return void
+     */
+    public function delayed($connection, $queue, JobPayload $payload, $delay)
+    {
+        $this->pipeline(function ($pipe) use ($payload, $delay) {
+            $this->storeDelayedReference($pipe, $payload, $delay);
+        });
     }
 
     /**
@@ -393,14 +609,26 @@ class RedisJobRepository implements JobRepository
      */
     public function released($connection, $queue, JobPayload $payload, $delay = 0)
     {
-        $this->connection()->hmset(
-            $payload->id(), [
-                'status' => 'pending',
-                'payload' => $payload->value,
-                'updated_at' => str_replace(',', '.', microtime(true)),
-                'delay' => $delay,
-            ]
-        );
+        $this->pipeline(function ($pipe) use ($payload, $delay) {
+            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+
+            $pipe->hmset(
+                $payload->id(), [
+                    'status' => 'pending',
+                    'payload' => $payload->value,
+                    'updated_at' => str_replace(',', '.', microtime(true)),
+                    'delay' => $delay,
+                ]
+            );
+
+            if ($delay > 0) {
+                $this->storeDelayedReference($pipe, $payload, $delay);
+            } else {
+                $pipe->expireat(
+                    $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
+                );
+            }
+        });
     }
 
     /**
@@ -446,6 +674,8 @@ class RedisJobRepository implements JobRepository
     {
         $this->pipeline(function ($pipe) use ($payloads) {
             foreach ($payloads as $payload) {
+                $this->removeJobReference($pipe, 'delayed_jobs', $payload);
+
                 $pipe->hmset(
                     $payload->id(), [
                         'status' => 'pending',
@@ -475,6 +705,8 @@ class RedisJobRepository implements JobRepository
         $this->pipeline(function ($pipe) use ($payload, $silenced) {
             $this->storeJobReference($pipe, $silenced ? 'silenced_jobs' : 'completed_jobs', $payload);
             $this->removeJobReference($pipe, 'pending_jobs', $payload);
+            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->removeJobReference($pipe, 'delayed_jobs', $payload);
 
             $pipe->hmset(
                 $payload->id(), [
@@ -578,6 +810,18 @@ class RedisJobRepository implements JobRepository
                 CarbonImmutable::now()->subMinutes($this->completedJobExpires)->getTimestamp() * -1,
                 '+inf'
             );
+
+            $pipe->zremrangebyscore(
+                'reserved_jobs',
+                '-inf',
+                CarbonImmutable::now()->subMinutes($this->reservedJobExpires)->getTimestamp()
+            );
+
+            $pipe->zremrangebyscore(
+                'delayed_jobs',
+                '-inf',
+                CarbonImmutable::now()->subMinutes($this->delayedJobExpires)->getTimestamp()
+            );
         });
     }
 
@@ -643,6 +887,8 @@ class RedisJobRepository implements JobRepository
             $this->removeJobReference($pipe, 'pending_jobs', $payload);
             $this->removeJobReference($pipe, 'completed_jobs', $payload);
             $this->removeJobReference($pipe, 'silenced_jobs', $payload);
+            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->removeJobReference($pipe, 'delayed_jobs', $payload);
 
             $pipe->hmset(
                 $payload->id(), [
@@ -693,6 +939,33 @@ class RedisJobRepository implements JobRepository
     }
 
     /**
+     * Store the delayed job reference and when the job becomes available.
+     *
+     * @param  mixed  $pipe
+     * @param  \Laravel\Horizon\JobPayload  $payload
+     * @param  int  $delay
+     * @return void
+     */
+    protected function storeDelayedReference($pipe, JobPayload $payload, $delay)
+    {
+        $availableAt = CarbonImmutable::now()->addSeconds((int) $delay);
+
+        $pipe->zadd('delayed_jobs', $availableAt->getTimestamp(), $payload->id());
+
+        $pipe->hmset(
+            $payload->id(), [
+                'delay' => $delay,
+                'available_at' => $availableAt->getTimestamp(),
+                'delay_type' => ($payload->decoded['attempts'] ?? 0) > 0 ? 'retry' : 'scheduled',
+            ]
+        );
+
+        $pipe->expireat(
+            $payload->id(), $availableAt->addMinutes($this->delayedJobExpires)->getTimestamp()
+        );
+    }
+
+    /**
      * Store the retry job ID on the original job record.
      *
      * @param  string  $id
@@ -739,9 +1012,11 @@ class RedisJobRepository implements JobRepository
         do {
             $result = $this->connection()->eval(
                 LuaScripts::purge(),
-                2,
+                4,
                 'recent_jobs',
                 'pending_jobs',
+                'reserved_jobs',
+                'delayed_jobs',
                 config('horizon.prefix'),
                 $queue,
                 $cursor

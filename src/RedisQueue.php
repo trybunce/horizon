@@ -38,6 +38,23 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Get a range of the job payloads that are ready to process, in the order they will be processed.
+     *
+     * @param  string|null  $queue
+     * @param  int  $start
+     * @param  int  $stop
+     * @return array
+     */
+    public function readyPayloads($queue, $start, $stop)
+    {
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        return $this->getConnection()->lrange($key, $start, $stop) ?: [];
+    }
+
+    /**
      * Push a new job onto the queue.
      *
      * @param  object|string  $job
@@ -126,7 +143,7 @@ class RedisQueue extends BaseQueue
                 $queue,
                 $delay,
                 function ($payload, $queue, $delay) {
-                    $this->event($this->getQueue($queue), new JobPending($payload));
+                    $this->event($this->getQueue($queue), new JobPending($payload, $this->secondsUntil($delay)));
 
                     return tap(parent::laterRaw($delay, $payload, $queue), function () use ($payload, $queue) {
                         $this->event($this->getQueue($queue), new JobPushed($payload));
@@ -135,7 +152,7 @@ class RedisQueue extends BaseQueue
             );
         }
 
-        $this->event($this->getQueue($queue), new JobPending($payload));
+        $this->event($this->getQueue($queue), new JobPending($payload, $this->secondsUntil($delay)));
 
         return tap(parent::laterRaw($delay, $payload, $queue), function () use ($payload, $queue) {
             $this->event($this->getQueue($queue), new JobPushed($payload));

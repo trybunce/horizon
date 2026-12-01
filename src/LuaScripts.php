@@ -40,6 +40,8 @@ LUA;
      *
      * KEYS[1] - The name of the recent jobs sorted set
      * KEYS[2] - The name of the pending jobs sorted set
+     * KEYS[3] - The name of the reserved jobs sorted set
+     * KEYS[4] - The name of the delayed jobs sorted set
      * ARGV[1] - The prefix of the Horizon keys
      * ARGV[2] - The name of the queue to purge
      *
@@ -64,6 +66,8 @@ LUA;
                 if((job[1] == 'reserved' or job[1] == 'pending') and job[2] == ARGV[2]) then
                     redis.call('zrem', KEYS[1], jobid)
                     redis.call('zrem', KEYS[2], jobid)
+                    redis.call('zrem', KEYS[3], jobid)
+                    redis.call('zrem', KEYS[4], jobid)
                     redis.call('del', hashkey)
                     count = count + 1
                 end
