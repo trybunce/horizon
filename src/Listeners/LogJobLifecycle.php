@@ -14,6 +14,7 @@ use Laravel\Horizon\Events\JobPending;
 use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
+use Laravel\Horizon\Exceptions\RetryWindowExpired;
 use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\ReleaseReasons;
@@ -74,6 +75,34 @@ class LogJobLifecycle
         if ($event->payload->isRetry()) {
             $this->retried($event);
         }
+
+        $this->warnIfAvailableAfterRetryUntil($event);
+    }
+
+    /**
+     * Warn about a delayed job whose delay alone takes it past its retryUntil deadline.
+     *
+     * @param  \Laravel\Horizon\Events\JobPending  $event
+     * @return void
+     */
+    protected function warnIfAvailableAfterRetryUntil(JobPending $event)
+    {
+        $delay = $event->delay ?? $event->payload->decoded['delay'] ?? null;
+        $retryUntil = $event->payload->decoded['retryUntil'] ?? null;
+        $pushedAt = $event->payload->decoded['pushedAt'] ?? null;
+
+        if (! is_numeric($delay) || $delay <= 0 || ! is_numeric($retryUntil) || ! is_numeric($pushedAt) ||
+            ($availableAt = (int) floor($pushedAt) + (int) $delay) <= $retryUntil) {
+            return;
+        }
+
+        $window = (int) $retryUntil - (int) floor($pushedAt);
+
+        $this->logger->job(
+            'warning', 'job.retry_until_before_available', $event->payload, $event->connectionName, $event->queue,
+            "is delayed {$delay}s but its retryUntil() only allows {$window}s from dispatch, so it will fail without running",
+            ['delay' => (int) $delay, 'retry_until' => (int) $retryUntil, 'available_at' => $availableAt, 'retry_window_seconds' => $window]
+        );
     }
 
     /**
@@ -158,7 +187,10 @@ class LogJobLifecycle
         $this->logger->job(
             'error', 'job.failed', $event->payload, $event->connectionName, $event->queue,
             "failed on [{$event->queue}] and will not be retried (".class_basename($event->exception).')',
-            ['exception' => get_class($event->exception), 'message' => $event->exception->getMessage()]
+            array_merge(
+                ['exception' => get_class($event->exception), 'message' => $event->exception->getMessage()],
+                $event->exception instanceof RetryWindowExpired ? $event->exception->context() : []
+            )
         );
     }
 
