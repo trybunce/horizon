@@ -28,6 +28,7 @@ trait EventMap
 
         Events\JobReleased::class => [
             Listeners\MarkJobAsReleased::class,
+            Listeners\UpdateJobMetrics::class.'@released',
             Listeners\LogJobLifecycle::class.'@released',
         ],
 

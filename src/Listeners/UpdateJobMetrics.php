@@ -8,6 +8,7 @@ use Illuminate\Queue\Jobs\RedisJob;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Events\JobDeleted;
 use Laravel\Horizon\Events\JobFailed;
+use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Stopwatch;
@@ -87,6 +88,19 @@ class UpdateJobMetrics
             $event->queue,
             max(CarbonImmutable::now()->getPreciseTimestamp(3) - $availableAt * 1000, 0)
         );
+    }
+
+    /**
+     * Count a job that went back onto its queue to be tried again.
+     *
+     * @param  \Laravel\Horizon\Events\JobReleased  $event
+     * @return void
+     */
+    public function released(JobReleased $event)
+    {
+        if (method_exists($this->metrics, 'incrementCounter')) {
+            $this->metrics->incrementCounter($event->payload->displayName(), $event->queue, 'released');
+        }
     }
 
     /**

@@ -187,6 +187,50 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Get the running totals for a given job since metrics were last cleared.
+     *
+     * @param  string  $job
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    public function totalsForJob($job)
+    {
+        return $this->totalsFor('job:'.$job);
+    }
+
+    /**
+     * Get the running totals for a given queue since metrics were last cleared.
+     *
+     * @param  string  $queue
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    public function totalsForQueue($queue)
+    {
+        return $this->totalsFor('queue:'.$queue);
+    }
+
+    /**
+     * Get the running totals for a given key.
+     *
+     * Each total is the closed windows plus the open one, read in one command so a
+     * snapshot closing the window at the same time can never count a job twice.
+     *
+     * @param  string  $key
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    protected function totalsFor($key)
+    {
+        $counters = ['processed' => 'throughput', 'failed' => 'failed', 'timed_out' => 'timed_out', 'released' => 'released'];
+
+        $values = array_values((array) $this->connection()->hmget($key, [
+            ...array_map(fn ($name) => 'total_'.$name, array_keys($counters)), ...array_values($counters),
+        ]));
+
+        return collect(array_keys($counters))->mapWithKeys(fn ($name, $index) => [
+            $name => (int) ($values[$index] ?? 0) + (int) ($values[$index + count($counters)] ?? 0),
+        ])->all();
+    }
+
+    /**
      * Get the queue that has the longest runtime.
      *
      * @return int
@@ -398,24 +442,20 @@ class RedisMetricsRepository implements MetricsRepository
     /**
      * Get the base snapshot data for a given key and start a new window.
      *
-     * The counters start over while the moving averages carry on into the next window.
+     * The counters are added to the running totals and start over, while the moving averages carry on.
      *
      * @param  string  $key
      * @return array
      */
     protected function baseSnapshotData($key)
     {
-        $responses = $this->connection()->transaction(function ($trans) use ($key) {
-            $trans->hmget($key, ['throughput', 'runtime', 'wait', 'failed', 'timed_out']);
+        $snapshot = $this->connection()->eval(LuaScripts::snapshotMetrics(), 1, $key);
 
-            $trans->hdel($key, 'throughput', 'failed', 'timed_out');
-        });
-
-        $snapshot = is_array($responses[0] ?? null) ? array_values($responses[0]) : [];
+        $snapshot = is_array($snapshot) ? array_values($snapshot) : [];
 
         return [
-            'throughput' => $snapshot[0] ?? null,
-            'runtime' => $snapshot[1] ?? null,
+            'throughput' => is_numeric($snapshot[0] ?? null) ? (int) $snapshot[0] : null,
+            'runtime' => is_numeric($snapshot[1] ?? null) ? (float) $snapshot[1] : null,
             'wait' => is_numeric($snapshot[2] ?? null) ? (float) $snapshot[2] : null,
             'failed' => (int) ($snapshot[3] ?? 0),
             'timed_out' => (int) ($snapshot[4] ?? 0),

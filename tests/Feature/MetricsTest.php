@@ -110,7 +110,7 @@ class MetricsTest extends IntegrationTest
         config(['horizon.metrics.ema_alpha' => 0.5]);
 
         // Freeze the clock before the jobs are pushed so their measured wait is zero...
-        CarbonImmutable::setTestNow(CarbonImmutable::now());
+        CarbonImmutable::setTestNow(CarbonImmutable::now()->subSecond());
 
         $stopwatch = Mockery::mock(Stopwatch::class);
         $stopwatch->shouldReceive('start');
@@ -241,7 +241,7 @@ class MetricsTest extends IntegrationTest
         $connection = Mockery::mock();
         $connection->shouldReceive('smembers')->with('measured_jobs')->andReturn(['job:Foo']);
         $connection->shouldReceive('smembers')->with('measured_queues')->andReturn([]);
-        $connection->shouldReceive('transaction')->andReturn([null, 0]);
+        $connection->shouldReceive('eval')->andReturn(null);
         $connection->shouldReceive('zadd');
         $connection->shouldReceive('zremrangebyrank');
         $connection->shouldReceive('set');

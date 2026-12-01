@@ -86,6 +86,34 @@ LUA;
     }
 
     /**
+     * Close the current metrics window of a job or queue.
+     *
+     * The window counters are added to the running totals and start over, all at once, so a
+     * reader of total plus open window never counts a job twice. The moving averages carry on.
+     *
+     * KEYS[1] - The name of the metrics key
+     *
+     * @return string
+     */
+    public static function snapshotMetrics()
+    {
+        return <<<'LUA'
+            local values = redis.call('hmget', KEYS[1], 'throughput', 'runtime', 'wait', 'failed', 'timed_out', 'released')
+            local totals = {[1] = 'total_processed', [4] = 'total_failed', [5] = 'total_timed_out', [6] = 'total_released'}
+
+            for index, total in pairs(totals) do
+                if values[index] then
+                    redis.call('hincrby', KEYS[1], total, values[index])
+                end
+            end
+
+            redis.call('hdel', KEYS[1], 'throughput', 'failed', 'timed_out', 'released')
+
+            return values
+LUA;
+    }
+
+    /**
      * Get the Lua script for purging recent and pending jobs off of the queue.
      *
      * KEYS[1] - The name of the recent jobs sorted set
