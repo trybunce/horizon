@@ -1,6 +1,8 @@
 <script type="text/ecmascript-6">
     import LineChart from '../../components/LineChart.vue';
 
+    const LOCALSTORAGE_SOURCE_KEY = 'horizonMetricsJobsSource';
+
     export default {
         components: {
             LineChart
@@ -8,7 +10,7 @@
 
 
         /**
-         * The type of metrics shown: "jobs" or "queues".
+         * The tab the metrics are shown on: "jobs" (jobs and scheduled tasks) or "queues".
          */
         props: {
             type: { type: String, required: true },
@@ -25,7 +27,20 @@
                 snapshots: [],
                 sortBy: 'name',
                 sortDesc: false,
+                source: ['jobs', 'tasks', 'both'].includes(localStorage[LOCALSTORAGE_SOURCE_KEY]) ? localStorage[LOCALSTORAGE_SOURCE_KEY] : 'jobs',
             };
+        },
+
+
+        /**
+         * Watch these properties for changes.
+         */
+        watch: {
+            source(source) {
+                localStorage[LOCALSTORAGE_SOURCE_KEY] = source;
+
+                this.loadOverview();
+            },
         },
 
 
@@ -38,6 +53,30 @@
 
 
         computed: {
+            /**
+             * The metrics shown: jobs, scheduled tasks or both on the jobs tab, else queues.
+             */
+            shown() {
+                return this.type === 'jobs' ? this.source : 'queues';
+            },
+
+
+            /**
+             * The name of the first column.
+             */
+            nameTitle() {
+                return { jobs: 'Job', tasks: 'Scheduled Task', both: 'Job / Scheduled Task', queues: 'Queue' }[this.shown];
+            },
+
+
+            /**
+             * The name of what is shown, for messages and chart titles.
+             */
+            shownName() {
+                return { jobs: 'jobs', tasks: 'scheduled tasks', both: 'jobs and scheduled tasks', queues: 'queues' }[this.shown];
+            },
+
+
             /**
              * The name of the wait column. Queues have always shown their time to clear as wait.
              */
@@ -91,7 +130,7 @@
                 const values = attribute => this.snapshots.map(snapshot => snapshot[attribute] ?? null);
 
                 return [
-                    { title: 'Throughput', label: 'Jobs', data: values('throughput'), seconds: false },
+                    { title: 'Throughput', label: { tasks: 'Runs', both: 'Jobs and runs' }[this.shown] || 'Jobs', data: values('throughput'), seconds: false },
                     { title: 'Runtime', label: 'Runtime', data: values('runtime'), seconds: true },
                     { title: 'Failed', label: 'Failed', data: values('failed'), seconds: false },
                 ];
@@ -114,13 +153,56 @@
             loadOverview() {
                 this.ready = false;
 
-                this.$http.get(Horizon.basePath + '/api/metrics/overview/' + this.type)
-                    .then(response => {
-                        this.items = response.data.items;
-                        this.snapshots = response.data.snapshots;
+                const shown = this.shown;
+                const get = (url, kind) => this.$http.get(Horizon.basePath + url)
+                    .then(response => ({
+                        items: response.data.items.map(item => ({ ...item, kind })),
+                        snapshots: response.data.snapshots,
+                    }));
 
-                        this.ready = true;
-                    });
+                const requests = {
+                    jobs: [get('/api/metrics/overview/jobs', 'jobs')],
+                    queues: [get('/api/metrics/overview/queues', 'queues')],
+                    tasks: [get('/api/metrics/tasks', 'tasks')],
+                    both: [get('/api/metrics/overview/jobs', 'jobs'), get('/api/metrics/tasks', 'tasks')],
+                }[shown];
+
+                Promise.all(requests).then(overviews => {
+                    if (shown !== this.shown) return;
+
+                    this.items = overviews.flatMap(overview => overview.items);
+                    this.snapshots = overviews.length > 1
+                        ? this.combine(overviews.flatMap(overview => overview.snapshots))
+                        : overviews[0].snapshots;
+
+                    this.ready = true;
+                });
+            },
+
+
+            /**
+             * Combine the snapshots of jobs and scheduled tasks taken in the same minute.
+             *
+             * The runtime is weighted by throughput, so it is null for a minute in which nothing ran.
+             */
+            combine(snapshots) {
+                const minutes = this.groupBy(snapshots.map(snapshot => ({ ...snapshot, minute: Math.floor(snapshot.time / 60) })), 'minute');
+
+                return Object.keys(minutes).sort((a, b) => a - b).map(minute => {
+                    const group = minutes[minute];
+                    const measured = group.filter(snapshot => snapshot.throughput > 0 && snapshot.runtime !== null);
+                    const throughput = measured.reduce((sum, snapshot) => sum + snapshot.throughput, 0);
+
+                    return {
+                        time: Math.min(...group.map(snapshot => snapshot.time)),
+                        throughput: group.reduce((sum, snapshot) => sum + snapshot.throughput, 0),
+                        runtime: throughput > 0
+                            ? Math.round(measured.reduce((sum, snapshot) => sum + snapshot.throughput * snapshot.runtime, 0) / throughput * 1000) / 1000
+                            : null,
+                        failed: group.reduce((sum, snapshot) => sum + snapshot.failed, 0),
+                        timed_out: group.reduce((sum, snapshot) => sum + snapshot.timed_out, 0),
+                    };
+                });
             },
 
 
@@ -174,14 +256,22 @@
         </div>
 
 
+        <div v-if="type === 'jobs'" class="d-flex justify-content-end card-bg-secondary px-4 pt-3">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Measured">
+                <button type="button" class="btn btn-outline-primary" :class="{ active: source === 'jobs' }" @click="source = 'jobs'">Jobs</button>
+                <button type="button" class="btn btn-outline-primary" :class="{ active: source === 'tasks' }" @click="source = 'tasks'">Scheduled Tasks</button>
+                <button type="button" class="btn btn-outline-primary" :class="{ active: source === 'both' }" @click="source = 'both'">Both</button>
+            </div>
+        </div>
+
         <div v-if="ready && items.length == 0" class="d-flex flex-column align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
-            <span>There aren't any {{ type }}.</span>
+            <span>There aren't any {{ shownName }}.</span>
         </div>
 
         <div v-if="ready && snapshots.length > 0" class="card-body card-bg-secondary">
             <div class="row">
                 <div class="col-md-4" v-for="chart in charts" :key="chart.title">
-                    <small class="text-muted fw-bold">{{ chart.title }} (all {{ type }})</small>
+                    <small class="text-muted fw-bold">{{ chart.title }} (all {{ shownName }})</small>
 
                     <line-chart class="mt-2" :labels="labels" :series="[{ label: chart.label, data: chart.data }]" :seconds="chart.seconds" :height="200"/>
                 </div>
@@ -192,7 +282,7 @@
             <thead>
             <tr>
                 <th role="button" @click="sort('name')">
-                    {{ type === 'jobs' ? 'Job' : 'Queue' }}
+                    {{ nameTitle }}
                     <span v-if="sortBy === 'name'">{{ sortDesc ? '&darr;' : '&uarr;' }}</span>
                 </th>
 
@@ -204,11 +294,13 @@
             </thead>
 
             <tbody>
-            <tr v-for="item in sortedItems" :key="item.name">
+            <tr v-for="item in sortedItems" :key="item.kind + ':' + item.name">
                 <td>
-                    <router-link class="text-decoration-none" :to="{ name: 'metrics-preview', params: { type: type, slug: item.name }}">
+                    <router-link class="text-decoration-none" :to="{ name: 'metrics-preview', params: { type: item.kind, slug: item.name }}">
                         {{ item.name }}
                     </router-link>
+
+                    <span v-if="shown === 'both' && item.kind === 'tasks'" class="badge badge-secondary badge-sm ms-1">task</span>
                 </td>
 
                 <td class="text-end text-muted table-fit" v-for="column in columns" :key="column.key">

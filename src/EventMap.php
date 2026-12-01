@@ -91,6 +91,34 @@ trait EventMap
             Listeners\LogJobLifecycle::class.'@failed',
         ],
 
+        \Illuminate\Console\Events\CommandStarting::class => [
+            Listeners\RecordScheduledTasks::class.'@tickStarting',
+        ],
+
+        \Illuminate\Console\Events\CommandFinished::class => [
+            Listeners\RecordScheduledTasks::class.'@tickFinished',
+        ],
+
+        \Illuminate\Console\Events\ScheduledTaskStarting::class => [
+            Listeners\RecordScheduledTasks::class.'@starting',
+        ],
+
+        \Illuminate\Console\Events\ScheduledTaskFinished::class => [
+            Listeners\RecordScheduledTasks::class.'@finished',
+        ],
+
+        \Illuminate\Console\Events\ScheduledTaskFailed::class => [
+            Listeners\RecordScheduledTasks::class.'@failed',
+        ],
+
+        \Illuminate\Console\Events\ScheduledTaskSkipped::class => [
+            Listeners\RecordScheduledTasks::class.'@skipped',
+        ],
+
+        \Illuminate\Console\Events\ScheduledBackgroundTaskFinished::class => [
+            Listeners\RecordScheduledTasks::class.'@backgroundFinished',
+        ],
+
         Events\MasterSupervisorLooped::class => [
             Listeners\TrimRecentJobs::class,
             Listeners\TrimFailedJobs::class,

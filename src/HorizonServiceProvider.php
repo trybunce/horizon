@@ -173,6 +173,7 @@ class HorizonServiceProvider extends ServiceProvider
                 Console\PublishCommand::class,
                 Console\PurgeCommand::class,
                 Console\ReleaseStrandedLocksCommand::class,
+                Console\RunScheduledTaskCommand::class,
                 Console\SupervisorCommand::class,
                 Console\SupervisorStatusCommand::class,
                 Console\TerminateCommand::class,
