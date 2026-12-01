@@ -12,6 +12,7 @@ trait ServiceBindings
     public $serviceBindings = [
         // General services...
         AutoScaler::class,
+        Contracts\ExportsMeasurements::class => PrometheusExporter::class,
         Contracts\HorizonCommandQueue::class => RedisHorizonCommandQueue::class,
         JobResourceMeter::class,
         Listeners\SampleInsights::class,
