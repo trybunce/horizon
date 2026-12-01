@@ -63,7 +63,7 @@ class RedisWorkloadRepository implements WorkloadRepository
     /**
      * Get the current workload of each queue.
      *
-     * @return array<int, array{"name": string, "length": int, "wait": int, "processes": int, "split_queues": null|array<int, array{"name": string, "wait": int, "length": int}>}>
+     * @return array<int, array{"name": string, "length": int, "wait": int, "actual_wait": float|null, "expected_wait": float|null, "processes": int, "split_queues": null|array<int, array{"name": string, "wait": int, "actual_wait": float|null, "expected_wait": float|null, "length": int}>}>
      */
     public function get()
     {
@@ -81,11 +81,18 @@ class RedisWorkloadRepository implements WorkloadRepository
                         return [$queueName => $this->queue->connection($connection)->readyNow($queueName)];
                     });
 
-                $splitQueues = Str::contains($queue, ',') ? $length->map(function ($length, $queueName) use ($connection, $totalProcesses, &$wait) {
+                $waits = $length->map(fn ($length, $queueName) => [
+                    'actual' => $this->waitTime->actualWaitFor($connection, $queueName),
+                    'expected' => $this->waitTime->expectedWaitFor($queueName),
+                ]);
+
+                $splitQueues = Str::contains($queue, ',') ? $length->map(function ($length, $queueName) use ($connection, $totalProcesses, $waits, &$wait) {
                     return [
                         'name' => $queueName,
                         'length' => $length,
                         'wait' => $wait += $this->waitTime->calculateTimeToClear($connection, $queueName, $totalProcesses),
+                        'actual_wait' => $waits[$queueName]['actual'],
+                        'expected_wait' => $waits[$queueName]['expected'],
                     ];
                 }) : null;
 
@@ -93,6 +100,8 @@ class RedisWorkloadRepository implements WorkloadRepository
                     'name' => $queueName,
                     'length' => $length->sum(),
                     'wait' => $waitTime,
+                    'actual_wait' => $waits->pluck('actual')->reject(fn ($wait) => is_null($wait))->max(),
+                    'expected_wait' => $waits->pluck('expected')->reject(fn ($wait) => is_null($wait))->max(),
                     'processes' => $totalProcesses,
                     'split_queues' => $splitQueues,
                 ];
