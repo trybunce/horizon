@@ -20,6 +20,11 @@ Route::prefix('api')->group(function () {
         ->name('horizon.monitoring-tag.destroy')
         ->where('tag', '.*');
 
+    // Metric Overview Routes...
+    Route::get('/metrics/overview/{type}', 'MetricsOverviewController@show')
+        ->name('horizon.metrics-overview.show')
+        ->where('type', 'jobs|queues');
+
     // Job Metric Routes...
     Route::get('/metrics/jobs', 'JobMetricsController@index')->name('horizon.jobs-metrics.index');
     Route::get('/metrics/jobs/{id}', 'JobMetricsController@show')->name('horizon.jobs-metrics.show');
