@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Listeners;
 
 use BackedEnum;
 use Carbon\CarbonImmutable;
+use Cron\CronExpression;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
@@ -11,11 +12,13 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
 use Illuminate\Console\Events\ScheduledTaskStarting;
+use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Foundation\Application;
 use Laravel\Horizon\Contracts\ScheduleRepository;
 use Laravel\Horizon\ScheduledTask;
 use Throwable;
+use WeakMap;
 
 class RecordScheduledTasks
 {
@@ -48,6 +51,13 @@ class RecordScheduledTasks
     protected $minute;
 
     /**
+     * The tasks that already skip themselves while paused.
+     *
+     * @var \WeakMap
+     */
+    protected $guarded;
+
+    /**
      * Create a new listener instance.
      *
      * @param  \Illuminate\Contracts\Foundation\Application  $app
@@ -58,10 +68,11 @@ class RecordScheduledTasks
     {
         $this->app = $app;
         $this->schedule = $schedule;
+        $this->guarded = new WeakMap;
     }
 
     /**
-     * Register the tasks of the schedule when a scheduler starts a tick.
+     * Register the tasks of the schedule when a scheduler starts a tick and make each skip itself while paused.
      *
      * @param  \Illuminate\Console\Events\CommandStarting  $event
      * @return void
@@ -74,12 +85,18 @@ class RecordScheduledTasks
 
         $this->minute = CarbonImmutable::now()->startOfMinute()->getTimestamp();
 
-        $this->attempt(function () {
-            $events = $this->app->make(Schedule::class)->events();
+        $tasks = $this->app->make(Schedule::class)->events();
 
+        foreach ($tasks as $task) {
+            $this->skipWhilePaused($task);
+        }
+
+        $this->attempt(function () use ($tasks) {
             $this->tick = $this->schedule->startTick($this->host(), $this->app->environment(), $this->minute);
 
-            $this->schedule->register(array_map(ScheduledTask::describe(...), $events), $this->host(), $this->minute);
+            $this->schedule->register(array_map(ScheduledTask::describe(...), $tasks), $this->host(), $this->minute);
+
+            $this->recordMaintenanceSkips($tasks);
         });
     }
 
@@ -200,6 +217,66 @@ class RecordScheduledTasks
                 'host' => $this->host(),
             ]);
         });
+    }
+
+    /**
+     * Make the given task skip itself, and record the slot as paused, while it is paused.
+     *
+     * This costs one Redis read per due task. When Redis cannot be reached, the task runs.
+     *
+     * @param  \Illuminate\Console\Scheduling\Event  $task
+     * @return void
+     */
+    protected function skipWhilePaused(Event $task)
+    {
+        if (isset($this->guarded[$task])) {
+            return;
+        }
+
+        $this->guarded[$task] = true;
+
+        $id = ScheduledTask::id($task);
+
+        $task->skip(function () use ($task, $id) {
+            try {
+                if (! $this->schedule->isPaused($id)) {
+                    return false;
+                }
+            } catch (Throwable $e) {
+                report($e);
+
+                return false;
+            }
+
+            $this->report($task, ['status' => 'paused']);
+
+            return true;
+        });
+    }
+
+    /**
+     * Record the due tasks the scheduler leaves out while the application is down for maintenance.
+     *
+     * @param  array  $tasks
+     * @return void
+     */
+    protected function recordMaintenanceSkips(array $tasks)
+    {
+        if (! $this->app->isDownForMaintenance()) {
+            return;
+        }
+
+        foreach ($tasks as $task) {
+            if ($task->runsInMaintenanceMode() || ! $task->runsInEnvironment($this->app->environment())) {
+                continue;
+            }
+
+            $now = CarbonImmutable::now()->setTimezone(ScheduledTask::timezone($task));
+
+            if ((new CronExpression($task->expression))->isDue($now->toDateTimeString())) {
+                $this->report($task, ['status' => 'skipped', 'reason' => 'maintenance']);
+            }
+        }
     }
 
     /**

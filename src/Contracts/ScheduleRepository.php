@@ -75,6 +75,58 @@ interface ScheduleRepository
     public function hosts();
 
     /**
+     * Mark the due slots no scheduler ran or skipped as missed.
+     *
+     * @return void
+     */
+    public function detectMissed();
+
+    /**
+     * Get the host and time of the last tick a scheduler started.
+     *
+     * @return array|null
+     */
+    public function lastTick();
+
+    /**
+     * Determine if no scheduler started a tick for a couple of minutes.
+     *
+     * @return bool
+     */
+    public function stalled();
+
+    /**
+     * Pause a task on every scheduler.
+     *
+     * @param  string  $id
+     * @return void
+     */
+    public function pause($id);
+
+    /**
+     * Resume a paused task.
+     *
+     * @param  string  $id
+     * @return void
+     */
+    public function resume($id);
+
+    /**
+     * Get the IDs of the paused tasks.
+     *
+     * @return array
+     */
+    public function paused();
+
+    /**
+     * Determine if a task is paused.
+     *
+     * @param  string  $id
+     * @return bool
+     */
+    public function isPaused($id);
+
+    /**
      * Delete a task and its history.
      *
      * @param  string  $id
