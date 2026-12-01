@@ -28,6 +28,7 @@ class DashboardStatsController extends Controller
                 'recentJobs' => config('horizon.trim.recent'),
             ],
             'processes' => $this->totalProcessCount(),
+            'queuePausingSupported' => app(QueuePauser::class)->supported(),
             'queueWithMaxRuntime' => app(MetricsRepository::class)->queueWithMaximumRuntime(),
             'queueWithMaxThroughput' => app(MetricsRepository::class)->queueWithMaximumThroughput(),
             'recentJobs' => app(JobRepository::class)->countRecent(),
@@ -61,7 +62,7 @@ class DashboardStatsController extends Controller
         }
 
         return collect($masters)
-            ->every(fn ($master) => $master->status === 'paused') ? 'paused' : 'running';
+            ->contains(fn ($master) => $master->status === 'paused') ? 'paused' : 'running';
     }
 
     /**

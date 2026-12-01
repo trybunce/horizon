@@ -121,6 +121,21 @@ class QueuePauseControllerTest extends ControllerTest
         $this->assertTrue($workload['first,second']['paused']);
     }
 
+    public function test_stats_report_whether_queue_pausing_is_supported()
+    {
+        $this->app['config']->set('cache.default', 'array');
+
+        $this->actingAs(new Fakes\User)
+            ->get('/horizon/api/stats')
+            ->assertJson(['queuePausingSupported' => false]);
+
+        $this->useRedisCacheForQueuePausing();
+
+        $this->actingAs(new Fakes\User)
+            ->get('/horizon/api/stats')
+            ->assertJson(['queuePausingSupported' => true]);
+    }
+
     public function test_stats_report_when_all_queues_are_paused()
     {
         $this->requirePausingAllQueues();

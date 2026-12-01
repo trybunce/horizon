@@ -14,6 +14,7 @@
                 workers: [],
                 workload: [],
                 ready: false,
+                sendingPauseRequest: false,
             };
         },
 
@@ -27,6 +28,22 @@
 
 
         computed: {
+            /**
+             * Count the running master supervisors.
+             */
+            mastersCount() {
+                return Object.keys(this.workers).length;
+            },
+
+
+            /**
+             * Determine if the pause controls of single queues should be shown.
+             */
+            showsQueuePauseControls() {
+                return this.stats.queuePausingSupported && !this.stats.allQueuesPaused;
+            },
+
+
             /**
              * Determine the recent job period label.
              */
@@ -102,6 +119,66 @@
 
 
             /**
+             * Ask for confirmation, then pause or resume every master supervisor.
+             */
+            confirmHorizonPause(pause) {
+                this.$root.alert.type = 'confirmation';
+                this.$root.alert.message = pause
+                    ? 'Are you sure you want to pause Horizon? The workers on every server will stop processing jobs.'
+                    : 'Are you sure you want to resume Horizon? The workers on every server will continue processing jobs.';
+                this.$root.alert.confirmationProceed = () => {
+                    this.sendPauseRequest(pause ? 'post' : 'delete', '/api/pause');
+                };
+            },
+
+
+            /**
+             * Pause or resume the given queue.
+             */
+            toggleQueuePause(connection, queue, paused) {
+                this.sendPauseRequest(
+                    paused ? 'delete' : 'post',
+                    '/api/queues/' + encodeURIComponent(connection) + '/' + encodeURIComponent(queue) + '/pause'
+                );
+            },
+
+
+            /**
+             * Lift the pause of all queues.
+             */
+            resumeAllQueues() {
+                this.sendPauseRequest('delete', '/api/queues/pause');
+            },
+
+
+            /**
+             * Send a pause request and refresh the dashboard.
+             */
+            sendPauseRequest(method, path) {
+                if (this.sendingPauseRequest) {
+                    return;
+                }
+
+                this.sendingPauseRequest = true;
+
+                this.$http[method](Horizon.basePath + path)
+                    .then(() => {
+                        this.refreshStatsPeriodically();
+                    })
+                    .catch(error => {
+                        this.$root.alert.type = 'error';
+                        this.$root.alert.autoClose = false;
+                        this.$root.alert.message = error.response && error.response.data && error.response.data.message
+                            ? error.response.data.message
+                            : 'The request could not be completed.';
+                    })
+                    .finally(() => {
+                        this.sendingPauseRequest = false;
+                    });
+            },
+
+
+            /**
              *  Count processes for the given supervisor.
              */
             countProcesses(processes) {
@@ -143,6 +220,14 @@
 <template>
     <div>
         <poll @poll="refreshStatsPeriodically" :interval="5" />
+
+        <div class="alert alert-warning d-flex align-items-center justify-content-between" v-if="stats.allQueuesPaused">
+            <span>All queues are paused. No jobs will be processed until they are resumed.</span>
+
+            <button class="btn btn-primary btn-sm" :disabled="sendingPauseRequest" @click.prevent="resumeAllQueues">
+                Resume All
+            </button>
+        </div>
 
         <div class="card overflow-hidden">
             <div class="card-header d-flex align-items-center justify-content-between">
@@ -199,8 +284,19 @@
                                 </svg>
 
                                 <p class="h4 mb-0 ms-2">{{ {running: 'Active', paused: 'Paused', inactive: 'Inactive'}[stats.status] }}</p>
-                                <small v-if="stats.status == 'running' && stats.pausedMasters > 0" class="mb-0 ms-2">({{ stats.pausedMasters }} paused)</small>
+
+                                <button v-if="stats.status == 'running'" class="btn btn-secondary btn-sm ms-auto" :disabled="sendingPauseRequest" @click.prevent="confirmHorizonPause(true)">
+                                    Pause
+                                </button>
+
+                                <button v-if="stats.status == 'paused'" class="btn btn-secondary btn-sm ms-auto" :disabled="sendingPauseRequest" @click.prevent="confirmHorizonPause(false)">
+                                    Resume
+                                </button>
                             </div>
+
+                            <small v-if="stats.status == 'paused' && stats.pausedMasters < mastersCount" class="text-muted">
+                                {{ stats.pausedMasters }} of {{ mastersCount }} masters paused
+                            </small>
                         </div>
                     </div>
                 </div>
@@ -256,6 +352,10 @@
                 <h2 class="h6 m-0">Current Workload</h2>
             </div>
 
+            <div class="alert alert-secondary rounded-0 border-0 mb-0" v-if="ready && !stats.queuePausingSupported">
+                Pausing single queues requires Laravel 12.40 or later and a default cache store shared with the workers (not "array" or "null").
+            </div>
+
             <table class="table table-hover mb-0">
                 <thead>
                 <tr>
@@ -263,6 +363,7 @@
                     <th class="text-end" style="width: 120px;">Jobs</th>
                     <th class="text-end" style="width: 120px;">Processes</th>
                     <th class="text-end" style="width: 180px;">Wait</th>
+                    <th class="text-end" style="width: 110px;" v-if="showsQueuePauseControls"></th>
                 </tr>
                 </thead>
 
@@ -271,10 +372,16 @@
                         <tr>
                             <td :class="{ 'fw-bold': queue.split_queues }">
                                 <span>{{ queue.name.replace(/,/g, ', ') }}</span>
+                                <span class="ms-1 badge badge-warning badge-sm" v-if="queue.paused">Paused</span>
                             </td>
                             <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">{{ queue.length ? queue.length.toLocaleString() : 0 }}</td>
                             <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">{{ queue.processes ? queue.processes.toLocaleString() : 0 }}</td>
                             <td class="text-end text-muted" :class="{ 'fw-bold': queue.split_queues }">{{ humanTime(queue.wait) }}</td>
+                            <td class="text-end" v-if="showsQueuePauseControls">
+                                <button class="btn btn-secondary btn-sm" :disabled="sendingPauseRequest" @click.prevent="toggleQueuePause(queue.connection, queue.name, queue.paused)">
+                                    {{ queue.paused ? 'Resume' : 'Pause' }}
+                                </button>
+                            </td>
                         </tr>
 
                         <tr v-for="split_queue in queue.split_queues">
@@ -284,10 +391,16 @@
                                 </svg>
 
                                 <span>{{ split_queue.name.replace(/,/g, ', ') }}</span>
+                                <span class="ms-1 badge badge-warning badge-sm" v-if="split_queue.paused">Paused</span>
                             </td>
                             <td class="text-end text-muted">{{ split_queue.length ? split_queue.length.toLocaleString() : 0 }}</td>
                             <td class="text-end text-muted">-</td>
                             <td class="text-end text-muted">{{ humanTime(split_queue.wait) }}</td>
+                            <td class="text-end" v-if="showsQueuePauseControls">
+                                <button class="btn btn-secondary btn-sm" :disabled="sendingPauseRequest" @click.prevent="toggleQueuePause(queue.connection, split_queue.name, split_queue.paused)">
+                                    {{ split_queue.paused ? 'Resume' : 'Pause' }}
+                                </button>
+                            </td>
                         </tr>
                     </template>
                 </tbody>
