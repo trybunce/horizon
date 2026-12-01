@@ -53,6 +53,12 @@ Route::prefix('api')->group(function () {
 
     // Queue Routes...
     Route::delete('/queues/{connection}/{queue}', 'QueuesController@destroy')->name('horizon.queues.destroy');
+
+    // Lock Routes...
+    Route::get('/locks/unique', 'LocksController@index')->name('horizon.locks.index');
+    Route::delete('/locks/unique', 'LocksController@destroy')->name('horizon.locks.destroy');
+    Route::post('/locks/release-stranded', 'LocksController@releaseStranded')->name('horizon.locks.release-stranded');
+    Route::get('/locks/limits', 'LocksController@limits')->name('horizon.locks.limits');
 });
 
 // Catch-all Route...
