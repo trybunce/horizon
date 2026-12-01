@@ -4,6 +4,7 @@ namespace Laravel\Horizon;
 
 use Closure;
 use DateTimeZone;
+use Illuminate\Console\Application;
 use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
@@ -42,7 +43,7 @@ class ScheduledTask
             'id' => static::id($event),
             'name' => static::name($event),
             'type' => static::type($event),
-            'command' => $event instanceof CallbackEvent ? null : Event::normalizeCommand($event->command ?? ''),
+            'command' => $event instanceof CallbackEvent ? null : static::command($event),
             'description' => is_string($event->description) ? $event->description : null,
             'expression' => $event->expression,
             'timezone' => static::timezone($event),
@@ -66,7 +67,7 @@ class ScheduledTask
     public static function type(Event $event)
     {
         if (! $event instanceof CallbackEvent) {
-            return str_starts_with(Event::normalizeCommand($event->command ?? ''), 'php artisan ') ? 'command' : 'shell';
+            return str_starts_with(static::command($event), 'php artisan ') ? 'command' : 'shell';
         }
 
         return array_key_exists('job', static::scheduledJob($event)) ? 'job' : 'closure';
@@ -86,7 +87,28 @@ class ScheduledTask
 
         return $event instanceof CallbackEvent
             ? static::callbackName($event)
-            : Event::normalizeCommand($event->command ?? '');
+            : static::command($event);
+    }
+
+    /**
+     * Get the command of the given task, with the PHP and Artisan binaries shown as "php" and "artisan".
+     *
+     * Laravel 11.36+ normalizes the command itself; older versions only do so when listing the schedule.
+     *
+     * @param  \Illuminate\Console\Scheduling\Event  $event
+     * @return string
+     */
+    public static function command(Event $event)
+    {
+        $command = $event->command ?? '';
+
+        if (method_exists(Event::class, 'normalizeCommand')) {
+            return Event::normalizeCommand($command);
+        }
+
+        return str_replace([Application::phpBinary(), Application::artisanBinary()], [
+            'php', preg_replace("#['\"]#", '', Application::artisanBinary()),
+        ], $command);
     }
 
     /**
@@ -213,7 +235,7 @@ class ScheduledTask
     protected static function identity(Event $event)
     {
         if (! $event instanceof CallbackEvent) {
-            return Event::normalizeCommand($event->command ?? '');
+            return static::command($event);
         }
 
         return is_string($event->description) && $event->description !== ''

@@ -2,13 +2,14 @@
 
 namespace Laravel\Horizon\Tests\Controller;
 
-use Illuminate\Bus\UniqueLock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Locks\InsightRepository;
 use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 use Laravel\Horizon\Tests\ControllerTest;
 use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
+use Laravel\Horizon\Tests\Feature\Concerns\InteractsWithUniqueLocks;
 use Laravel\Horizon\Tests\Feature\Jobs\EncryptedUniqueJob;
 use Laravel\Horizon\Tests\Feature\Jobs\EncryptedUniqueUntilProcessingJob;
 use Laravel\Horizon\Tests\Feature\Jobs\UniqueJob;
@@ -16,7 +17,7 @@ use Laravel\Horizon\Tests\Feature\Jobs\UniqueUntilProcessingJob;
 
 class UniqueLockPrivacyTest extends ControllerTest
 {
-    use CapturesJobLogs;
+    use CapturesJobLogs, InteractsWithUniqueLocks;
 
     protected function setUp(): void
     {
@@ -34,9 +35,11 @@ class UniqueLockPrivacyTest extends ControllerTest
 
     public function test_encrypted_job_payload_does_not_contain_its_unique_id_or_owner()
     {
+        $this->requireUniqueLockOwners();
+
         EncryptedUniqueJob::dispatch('jane@example.com');
 
-        $owner = $this->owner(UniqueLock::getKey(new EncryptedUniqueJob('jane@example.com')));
+        $owner = $this->owner(app(UniqueLockDetails::class)->key(new EncryptedUniqueJob('jane@example.com')));
 
         $id = json_decode(Redis::connection()->lindex('queues:default', 0), true)['id'];
 
@@ -55,11 +58,13 @@ class UniqueLockPrivacyTest extends ControllerTest
 
     public function test_plain_job_payload_keeps_a_readable_record()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueJob::dispatch('a');
 
         $payload = json_decode(Redis::connection()->lindex('queues:default', 0), true);
 
-        $this->assertSame(UniqueLock::getKey(new UniqueJob('a')), $payload['uniqueLock']['key']);
+        $this->assertSame(app(UniqueLockDetails::class)->key(new UniqueJob('a')), $payload['uniqueLock']['key']);
     }
 
     public function test_api_payloads_have_no_unique_lock_owner_or_id()
@@ -68,7 +73,7 @@ class UniqueLockPrivacyTest extends ControllerTest
         EncryptedUniqueJob::dispatch('jane@example.com');
 
         // The serialized command of a plain job carries Laravel's own owner, so the encrypted job is checked for leaks...
-        $owner = $this->owner(UniqueLock::getKey(new EncryptedUniqueJob('jane@example.com')));
+        $owner = $this->owner(app(UniqueLockDetails::class)->key(new EncryptedUniqueJob('jane@example.com')));
 
         [$plain, $encrypted] = array_map(
             fn ($raw) => json_decode($raw, true)['id'], Redis::connection()->lrange('queues:default', 0, 1)
@@ -95,9 +100,11 @@ class UniqueLockPrivacyTest extends ControllerTest
 
     public function test_logs_have_a_lock_hash_and_no_unique_id()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueUntilProcessingJob::dispatch('jane@example.com');
 
-        $key = UniqueLock::getKey(new UniqueUntilProcessingJob('jane@example.com'));
+        $key = app(UniqueLockDetails::class)->key(new UniqueUntilProcessingJob('jane@example.com'));
 
         UniqueUntilProcessingJob::dispatch('jane@example.com');
 
@@ -106,7 +113,7 @@ class UniqueLockPrivacyTest extends ControllerTest
 
         UniqueJob::dispatch('john@example.com');
 
-        $lock = app(LockIndex::class)->find(UniqueLock::getKey(new UniqueJob('john@example.com')));
+        $lock = app(LockIndex::class)->find(app(UniqueLockDetails::class)->key(new UniqueJob('john@example.com')));
 
         $this->actingAs(new Fakes\User)
             ->deleteJson('/horizon/api/locks/unique', ['key' => $lock['key'], 'owner' => $lock['owner']])
@@ -130,9 +137,11 @@ class UniqueLockPrivacyTest extends ControllerTest
 
     public function test_stranded_lock_of_an_encrypted_job_is_released()
     {
+        $this->requireUniqueLockOwners();
+
         EncryptedUniqueUntilProcessingJob::dispatch('jane@example.com');
 
-        $key = UniqueLock::getKey(new EncryptedUniqueUntilProcessingJob('jane@example.com'));
+        $key = app(UniqueLockDetails::class)->key(new EncryptedUniqueUntilProcessingJob('jane@example.com'));
 
         $this->assertNotNull($this->owner($key));
 
@@ -145,13 +154,15 @@ class UniqueLockPrivacyTest extends ControllerTest
 
     public function test_unique_id_of_an_encrypted_job_is_hidden_in_the_lock_index()
     {
+        $this->requireUniqueLockOwners();
+
         EncryptedUniqueJob::dispatch('jane@example.com');
 
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/locks/unique')
             ->assertOk()
             ->assertJsonPath('locks.0.unique_id', '[encrypted]')
-            ->assertJsonPath('locks.0.key', UniqueLock::getKey(new EncryptedUniqueJob('jane@example.com')))
-            ->assertJsonPath('locks.0.owner', $this->owner(UniqueLock::getKey(new EncryptedUniqueJob('jane@example.com'))));
+            ->assertJsonPath('locks.0.key', app(UniqueLockDetails::class)->key(new EncryptedUniqueJob('jane@example.com')))
+            ->assertJsonPath('locks.0.owner', $this->owner(app(UniqueLockDetails::class)->key(new EncryptedUniqueJob('jane@example.com'))));
     }
 
     protected function owner($key)

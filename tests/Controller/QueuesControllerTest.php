@@ -3,7 +3,6 @@
 namespace Laravel\Horizon\Tests\Controller;
 
 use Illuminate\Bus\UniqueLock;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -30,8 +29,8 @@ class QueuesControllerTest extends ControllerTest
         $this->assertSame(0, Redis::connection()->zcard('queues:default:delayed'));
         $this->assertSame(1, Redis::connection()->llen('queues:other'));
         $this->assertSame([$other], resolve(JobRepository::class)->getPending()->pluck('id')->all());
-        $this->assertTrue(Cache::lock(UniqueLock::getKey(new UniqueJob('pending')), 10)->get());
-        $this->assertTrue(Cache::lock(UniqueLock::getKey(new UniqueJob('delayed')), 10)->get());
+        $this->assertTrue(app(UniqueLock::class)->acquire(new UniqueJob('pending')));
+        $this->assertTrue(app(UniqueLock::class)->acquire(new UniqueJob('delayed')));
     }
 
     public function test_the_connection_must_be_a_configured_redis_connection()

@@ -104,7 +104,9 @@ class UniqueLockReleaser
 
         $owner = $record['owner'] ?? $command->uniqueLockOwner ?? null;
 
-        $this->container->make(LockIndex::class)->forget(UniqueLock::getKey($command), $owner ?: null);
+        $key = $this->container->make(UniqueLockDetails::class)->key($command);
+
+        $this->container->make(LockIndex::class)->forget($key, $owner ?: null);
     }
 
     /**

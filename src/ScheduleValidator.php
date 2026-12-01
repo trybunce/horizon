@@ -103,7 +103,7 @@ class ScheduleValidator
      */
     protected function commandName(Event $event)
     {
-        $command = Str::after(Event::normalizeCommand($event->command ?? ''), 'php artisan ');
+        $command = Str::after(ScheduledTask::command($event), 'php artisan ');
 
         return trim(Str::before($command, ' '), '\'"');
     }
