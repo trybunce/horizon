@@ -144,9 +144,13 @@ class JobLifecycleLoggingTest extends IntegrationTest
 
         $timedOut = $this->recordFor('job.timed_out');
 
+        $hasTimeout = property_exists(JobTimedOut::class, 'timeout');
+
         $this->assertSame('warning', $timedOut['level']);
-        $this->assertSame("[job:{$id}] timed out after 60s on [default] and will be retried", $timedOut['message']);
-        $this->assertSame(60, $timedOut['context']['timeout']);
+        $this->assertSame($hasTimeout
+            ? "[job:{$id}] timed out after 60s on [default] and will be retried"
+            : "[job:{$id}] timed out on [default] and will be retried", $timedOut['message']);
+        $this->assertSame($hasTimeout ? 60 : null, $timedOut['context']['timeout']);
         $this->assertTrue($timedOut['context']['will_retry']);
     }
 
@@ -160,7 +164,9 @@ class JobLifecycleLoggingTest extends IntegrationTest
 
         $timedOut = $this->recordFor('job.timed_out');
 
-        $this->assertSame("[job:{$id}] timed out after 60s on [default] and was marked as failed", $timedOut['message']);
+        $this->assertSame(property_exists(JobTimedOut::class, 'timeout')
+            ? "[job:{$id}] timed out after 60s on [default] and was marked as failed"
+            : "[job:{$id}] timed out on [default] and was marked as failed", $timedOut['message']);
         $this->assertFalse($timedOut['context']['will_retry']);
     }
 

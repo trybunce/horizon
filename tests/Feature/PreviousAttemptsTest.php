@@ -63,7 +63,10 @@ class PreviousAttemptsTest extends IntegrationTest
 
         $this->assertCount(1, $attempts);
         $this->assertSame('timeout', $attempts[0]['type']);
-        $this->assertSame('Job timed out after 60s', $attempts[0]['message']);
+        $this->assertSame(
+            property_exists(JobTimedOut::class, 'timeout') ? 'Job timed out after 60s' : 'Job timed out',
+            $attempts[0]['message']
+        );
     }
 
     protected function previousAttempts($id): array
