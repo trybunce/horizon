@@ -2,7 +2,6 @@
 
 namespace Laravel\Horizon\Tests\Controller;
 
-use Illuminate\Bus\UniqueLock;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -12,15 +11,17 @@ use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Locks\InsightRepository;
 use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\LockStats;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 use Laravel\Horizon\Tests\ControllerTest;
 use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
+use Laravel\Horizon\Tests\Feature\Concerns\InteractsWithUniqueLocks;
 use Laravel\Horizon\Tests\Feature\Jobs\MiddlewareJob;
 use Laravel\Horizon\Tests\Feature\Jobs\UniqueJob;
 use Laravel\Horizon\Tests\Feature\Jobs\UniqueUntilProcessingJob;
 
 class LocksControllerTest extends ControllerTest
 {
-    use CapturesJobLogs;
+    use CapturesJobLogs, InteractsWithUniqueLocks;
 
     protected function setUp(): void
     {
@@ -38,6 +39,8 @@ class LocksControllerTest extends ControllerTest
 
     public function test_held_locks_are_listed_flagged_first_with_recent_skips()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueJob::dispatch('held');
         UniqueJob::dispatch('missing');
         UniqueJob::dispatch('held');
@@ -89,6 +92,8 @@ class LocksControllerTest extends ControllerTest
 
     public function test_a_held_lock_can_be_released_by_its_owner()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueJob::dispatch('held');
 
         $lock = $this->lock('held');
@@ -109,6 +114,8 @@ class LocksControllerTest extends ControllerTest
 
     public function test_a_lock_that_is_no_longer_held_is_reported()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueJob::dispatch('held');
 
         $lock = $this->lock('held');
@@ -134,6 +141,8 @@ class LocksControllerTest extends ControllerTest
 
     public function test_a_lock_held_by_another_owner_is_not_released()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueJob::dispatch('held');
 
         $lock = $this->lock('held');
@@ -196,6 +205,8 @@ class LocksControllerTest extends ControllerTest
 
     public function test_stranded_locks_are_released_in_bulk()
     {
+        $this->requireUniqueLockOwners();
+
         config(['horizon.release_stranded_unique_locks' => false]);
 
         UniqueUntilProcessingJob::dispatch('stranded');
@@ -213,19 +224,21 @@ class LocksControllerTest extends ControllerTest
 
         $this->assertSame(3, $response->json('released'));
         $this->assertSame(1, $response->json('skipped'));
-        $this->assertNull($this->currentOwner(UniqueLock::getKey(new UniqueUntilProcessingJob('stranded'))));
-        $this->assertNull($this->currentOwner(UniqueLock::getKey(new UniqueJob('missing'))));
+        $this->assertNull($this->currentOwner(app(UniqueLockDetails::class)->key(new UniqueUntilProcessingJob('stranded'))));
+        $this->assertNull($this->currentOwner(app(UniqueLockDetails::class)->key(new UniqueJob('missing'))));
         $this->assertNull($this->currentOwner('old-overlap'));
         $this->assertSame('owner-1', $this->currentOwner('young-overlap'));
-        $this->assertNotNull($this->currentOwner(UniqueLock::getKey(new UniqueJob('held'))));
+        $this->assertNotNull($this->currentOwner(app(UniqueLockDetails::class)->key(new UniqueJob('held'))));
     }
 
     public function test_stranded_locks_can_be_released_from_the_command()
     {
+        $this->requireUniqueLockOwners();
+
         UniqueJob::dispatch('missing');
         app(JobRepository::class)->deleteWaiting($this->lock('missing')['job_id']);
 
-        $key = UniqueLock::getKey(new UniqueJob('missing'));
+        $key = app(UniqueLockDetails::class)->key(new UniqueJob('missing'));
 
         $this->artisan('horizon:release-stranded-locks', ['--dry-run' => true])
             ->expectsOutputToContain('1 stranded lock would be released.')
@@ -263,7 +276,7 @@ class LocksControllerTest extends ControllerTest
 
     protected function lock($uniqueId)
     {
-        return app(LockIndex::class)->find(UniqueLock::getKey(new UniqueJob($uniqueId)));
+        return app(LockIndex::class)->find(app(UniqueLockDetails::class)->key(new UniqueJob($uniqueId)));
     }
 
     protected function putOverlapLock($key, $owner, $heldSince)

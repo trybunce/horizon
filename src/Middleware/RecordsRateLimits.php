@@ -74,10 +74,11 @@ trait RecordsRateLimits
 
         $limit = $this->appliedLimits[0] ?? null;
 
+        // Laravel 10 counts the window in minutes, and only Laravel 12.13+ lets the release delay be set...
         $config = [
             'limit' => $limit->maxAttempts ?? null,
-            'window' => $limit->decaySeconds ?? null,
-            'release_after' => $this->seconds($this->releaseAfter),
+            'window' => $limit->decaySeconds ?? (isset($limit->decayMinutes) ? $limit->decayMinutes * 60 : null),
+            'release_after' => $this->seconds($this->releaseAfter ?? null),
         ];
 
         if ($outcome === 'released') {

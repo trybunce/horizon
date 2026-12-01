@@ -3,6 +3,8 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Queue\Middleware\RateLimited;
+use Illuminate\Queue\Middleware\ThrottlesExceptions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -74,6 +76,10 @@ class JobMiddlewareTest extends IntegrationTest
 
     public function test_rate_limited_with_redis_release_has_its_reason()
     {
+        if (! method_exists(RateLimited::class, 'releaseAfter')) {
+            $this->markTestSkipped('Requires Laravel 12.13 or newer.');
+        }
+
         Queue::push(new Jobs\MiddlewareJob('rate_limited_redis'));
         $id = Queue::push(new Jobs\MiddlewareJob('rate_limited_redis'));
 
@@ -187,6 +193,10 @@ class JobMiddlewareTest extends IntegrationTest
 
     public function test_deleted_throttled_exception_is_logged()
     {
+        if (! method_exists(ThrottlesExceptions::class, 'deleteWhen')) {
+            $this->markTestSkipped('Requires Laravel 12.14 or newer.');
+        }
+
         $id = Queue::push(new Jobs\MiddlewareJob('throttle_delete', true));
 
         $this->work();

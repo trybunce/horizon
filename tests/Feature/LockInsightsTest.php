@@ -2,7 +2,6 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
-use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -15,15 +14,17 @@ use Laravel\Horizon\Locks\InsightRepository;
 use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\LockStats;
 use Laravel\Horizon\Locks\SkipTrackingCache;
+use Laravel\Horizon\Locks\UniqueLockDetails;
 use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
+use Laravel\Horizon\Tests\Feature\Concerns\InteractsWithUniqueLocks;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Mockery;
 use RuntimeException;
 
 class LockInsightsTest extends IntegrationTest
 {
-    use CapturesJobLogs;
+    use CapturesJobLogs, InteractsWithUniqueLocks;
 
     protected function setUp(): void
     {
@@ -41,6 +42,8 @@ class LockInsightsTest extends IntegrationTest
 
     public function test_dispatched_unique_lock_is_held()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UniqueJob::dispatch('a');
 
         $locks = $this->locks();
@@ -79,6 +82,8 @@ class LockInsightsTest extends IntegrationTest
 
     public function test_lock_of_a_failed_job_is_stranded()
     {
+        $this->requireUniqueLockOwners();
+
         config(['horizon.release_stranded_unique_locks' => false]);
 
         Jobs\UniqueUntilProcessingJob::dispatch('a');
@@ -92,6 +97,8 @@ class LockInsightsTest extends IntegrationTest
 
     public function test_lock_of_a_started_job_that_is_unique_until_processing_is_stranded()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UniqueUntilProcessingJob::dispatch('a');
 
         Queue::connection('redis')->pop('default');
@@ -105,6 +112,8 @@ class LockInsightsTest extends IntegrationTest
 
     public function test_lock_of_a_job_horizon_no_longer_stores_is_flagged()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UniqueJob::dispatch('a');
 
         app(JobRepository::class)->deleteWaiting($this->locks()[0]['job_id']);
@@ -129,6 +138,8 @@ class LockInsightsTest extends IntegrationTest
 
     public function test_lock_held_by_another_owner_is_flagged()
     {
+        $this->requireUniqueLockOwners();
+
         Jobs\UniqueJob::dispatch('a');
 
         Cache::lock($this->key('a'))->forceRelease();
@@ -250,6 +261,8 @@ class LockInsightsTest extends IntegrationTest
 
     public function test_a_failed_write_does_not_break_the_dispatch_and_pauses_writes()
     {
+        $this->requireUniqueLockOwners();
+
         $connection = Mockery::mock();
         $connection->shouldReceive('eval')->once()->andThrow(new RuntimeException('Redis is down'));
 
@@ -283,6 +296,6 @@ class LockInsightsTest extends IntegrationTest
 
     protected function key($id)
     {
-        return UniqueLock::getKey(new Jobs\UniqueJob($id));
+        return app(UniqueLockDetails::class)->key(new Jobs\UniqueJob($id));
     }
 }

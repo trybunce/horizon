@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Tests\Feature\Alerts;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Exceptions;
@@ -165,6 +166,10 @@ class AlertNotificationTest extends AlertTestCase
 
     public function test_a_failed_channel_is_reported_without_its_url_message_or_previous_exception()
     {
+        if (! method_exists(Factory::class, 'failedConnection')) {
+            $this->markTestSkipped('Requires Laravel 11.32 or newer.');
+        }
+
         Exceptions::fake();
         Http::fake(['*' => Http::failedConnection()]);
 

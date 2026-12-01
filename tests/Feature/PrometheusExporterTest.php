@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Queue\RedisQueue;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\ServiceProvider;
@@ -52,7 +53,7 @@ class PrometheusExporterTest extends IntegrationTest
         $this->seedJobLists();
         $this->seedRestarts();
 
-        $this->assertSame(<<<'PROMETHEUS'
+        $expected = <<<'PROMETHEUS'
 # HELP horizon_job_processed_total Jobs of the class that were processed.
 # TYPE horizon_job_processed_total counter
 horizon_job_processed_total{job_class="App\\Jobs\\ProcessPodcast"} 1
@@ -206,7 +207,14 @@ horizon_info{name="Horizon \"EU\""} 1
 # TYPE horizon_scrape_duration_seconds gauge
 horizon_scrape_duration_seconds DURATION
 
-PROMETHEUS, preg_replace('/^(horizon_scrape_duration_seconds) [0-9.e+-]+$/m', '$1 DURATION', $this->export()));
+PROMETHEUS;
+
+        // Queues can only count their reserved and delayed jobs since Laravel 12.19...
+        if (! method_exists(RedisQueue::class, 'reservedSize')) {
+            $expected = str_replace("horizon_jobs{status=\"reserved\"} 1\nhorizon_jobs{status=\"delayed\"} 2\n", '', $expected);
+        }
+
+        $this->assertSame($expected, preg_replace('/^(horizon_scrape_duration_seconds) [0-9.e+-]+$/m', '$1 DURATION', $this->export()));
     }
 
     public function test_label_values_are_escaped()
