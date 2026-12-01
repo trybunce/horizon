@@ -53,6 +53,49 @@ class MetricsControllerTest extends ControllerTest
         ]);
     }
 
+    public function test_overview_includes_memory_and_cpu_when_insights_are_enabled()
+    {
+        config(['horizon.insights.enabled' => true]);
+
+        $this->snapshots('job:App\Jobs\Fast', [
+            ['throughput' => 30, 'runtime' => 100, 'failed' => 0, 'timed_out' => 0, 'peak_memory' => 3000, 'heap_growth' => 10, 'cpu' => 20, 'time' => 1700000000],
+            ['throughput' => 10, 'runtime' => 100, 'failed' => 0, 'timed_out' => 0, 'peak_memory' => null, 'heap_growth' => null, 'cpu' => 40, 'time' => 1700000300],
+        ]);
+
+        $this->snapshots('job:App\Jobs\Slow', [
+            ['throughput' => 10, 'runtime' => 500, 'failed' => 0, 'timed_out' => 0, 'peak_memory' => 5000, 'heap_growth' => -4, 'cpu' => 100, 'time' => 1700000001],
+            ['throughput' => 0, 'runtime' => 500, 'failed' => 0, 'timed_out' => 0, 'time' => 1700000300],
+        ]);
+
+        $this->snapshots('job:App\Jobs\Unmeasured', [
+            ['throughput' => 5, 'runtime' => 100, 'failed' => 0, 'timed_out' => 0, 'time' => 1700000002],
+        ]);
+
+        $response = $this->actingAs(new Fakes\User)->get('/horizon/api/metrics/overview/jobs');
+
+        // The peak is the highest of the stored windows, the growth their sum and the CPU time the latest...
+        $this->assertSame([3000, 5000, null], $response->json('items.*.peak_memory'));
+        $this->assertSame([10, -4, null], $response->json('items.*.heap_growth'));
+        $this->assertSame([0.04, null, null], $response->json('items.*.cpu'));
+
+        // Combined per minute: highest peak, summed growth and CPU time weighted by throughput, (30 * 20 + 10 * 100) / 40 = 40ms...
+        $this->assertSame([5000, null], $response->json('snapshots.*.peak_memory'));
+        $this->assertSame([6, null], $response->json('snapshots.*.heap_growth'));
+        $this->assertSame([0.04, 0.04], $response->json('snapshots.*.cpu'));
+    }
+
+    public function test_overview_leaves_out_memory_and_cpu_when_insights_are_disabled()
+    {
+        $this->snapshots('job:App\Jobs\Fast', [
+            ['throughput' => 30, 'runtime' => 100, 'failed' => 0, 'timed_out' => 0, 'peak_memory' => 3000, 'heap_growth' => 10, 'cpu' => 20, 'time' => 1700000000],
+        ]);
+
+        $response = $this->actingAs(new Fakes\User)->get('/horizon/api/metrics/overview/jobs');
+
+        $this->assertArrayNotHasKey('peak_memory', $response->json('items.0'));
+        $this->assertArrayNotHasKey('cpu', $response->json('snapshots.0'));
+    }
+
     public function test_job_snapshots_report_wait_in_seconds_and_missing_values_as_null()
     {
         $this->snapshots('job:App\Jobs\Fast', [

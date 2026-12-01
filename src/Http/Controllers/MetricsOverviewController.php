@@ -50,6 +50,7 @@ class MetricsOverviewController extends Controller
      * Summarize the stored snapshots of a job or queue.
      *
      * Throughput and failures are counted over all stored snapshots, runtime and wait are the latest.
+     * With insights, the peak memory is the highest, the heap growth the sum and the CPU time the latest.
      *
      * @param  string  $name
      * @param  \Illuminate\Support\Collection  $snapshots
@@ -67,13 +68,17 @@ class MetricsOverviewController extends Controller
             'wait' => $type === 'jobs' ? $this->seconds($latest->wait ?? null) : ($latest->wait ?? null),
             'failed' => $snapshots->sum(fn ($snapshot) => (int) ($snapshot->failed ?? 0)),
             'timed_out' => $snapshots->sum(fn ($snapshot) => (int) ($snapshot->timed_out ?? 0)),
-        ];
+        ] + ($this->insights() ? [
+            'peak_memory' => $snapshots->max(fn ($snapshot) => $snapshot->peak_memory ?? null),
+            'heap_growth' => $this->sumOrNull($snapshots, 'heap_growth'),
+            'cpu' => $this->seconds($latest->cpu ?? null),
+        ] : []);
     }
 
     /**
      * Combine the snapshots taken in the same minute into one.
      *
-     * The runtime is weighted by throughput, so it is null for a minute in which no job ran.
+     * The runtime and CPU time are weighted by throughput, so they are null for a minute in which no job ran.
      *
      * @param  \Illuminate\Support\Collection  $snapshots
      * @return \Illuminate\Support\Collection
@@ -95,9 +100,54 @@ class MetricsOverviewController extends Controller
                         : null,
                     'failed' => $snapshots->sum(fn ($snapshot) => (int) ($snapshot->failed ?? 0)),
                     'timed_out' => $snapshots->sum(fn ($snapshot) => (int) ($snapshot->timed_out ?? 0)),
-                ];
+                ] + ($this->insights() ? $this->combineResources($snapshots) : []);
             })
             ->values();
+    }
+
+    /**
+     * Combine the memory and CPU figures of the snapshots taken in the same minute.
+     *
+     * @param  \Illuminate\Support\Collection  $snapshots
+     * @return array
+     */
+    protected function combineResources(Collection $snapshots)
+    {
+        $measured = $snapshots->filter(fn ($snapshot) => (int) $snapshot->throughput > 0 && is_numeric($snapshot->cpu ?? null));
+
+        $throughput = $measured->sum(fn ($snapshot) => (int) $snapshot->throughput);
+
+        return [
+            'peak_memory' => $snapshots->max(fn ($snapshot) => $snapshot->peak_memory ?? null),
+            'heap_growth' => $this->sumOrNull($snapshots, 'heap_growth'),
+            'cpu' => $throughput > 0
+                ? $this->seconds($measured->sum(fn ($snapshot) => $snapshot->throughput * $snapshot->cpu) / $throughput)
+                : null,
+        ];
+    }
+
+    /**
+     * Sum the given attribute of the snapshots, or null when none of them has it.
+     *
+     * @param  \Illuminate\Support\Collection  $snapshots
+     * @param  string  $attribute
+     * @return int|null
+     */
+    protected function sumOrNull(Collection $snapshots, $attribute)
+    {
+        $values = $snapshots->map(fn ($snapshot) => $snapshot->{$attribute} ?? null)->filter(fn ($value) => is_numeric($value));
+
+        return $values->isEmpty() ? null : (int) $values->sum();
+    }
+
+    /**
+     * Determine if the memory and CPU figures should be included.
+     *
+     * @return bool
+     */
+    protected function insights()
+    {
+        return (bool) config('horizon.insights.enabled', false);
     }
 
     /**
