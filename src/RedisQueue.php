@@ -99,6 +99,22 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Move the given delayed job payload onto the queue so it is processed right away.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @return bool
+     */
+    public function performNow($queue, $payload)
+    {
+        $key = $this->queueKey($queue);
+
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::performNow(), 3, $key.':delayed', $key, $key.':notify', $payload
+        );
+    }
+
+    /**
      * Get the Redis key of the given queue.
      *
      * @param  string|null  $queue

@@ -43,6 +43,8 @@ Route::prefix('api')->group(function () {
     Route::get('/jobs/failed', 'FailedJobsController@index')->name('horizon.failed-jobs.index');
     Route::get('/jobs/failed/{id}', 'FailedJobsController@show')->name('horizon.failed-jobs.show');
     Route::post('/jobs/retry/{id}', 'RetryController@store')->name('horizon.retry-jobs.show');
+    Route::post('/jobs/perform', 'PerformJobsController@storeMany')->name('horizon.perform-jobs.store-many');
+    Route::post('/jobs/perform/{id}', 'PerformJobsController@store')->name('horizon.perform-jobs.store');
     Route::delete('/jobs', 'QueuedJobsController@destroyMany')->name('horizon.queued-jobs.destroy-many');
     Route::delete('/jobs/{id}', 'QueuedJobsController@destroy')->name('horizon.queued-jobs.destroy');
     Route::get('/jobs/{id}', 'JobsController@show')->name('horizon.jobs.show');

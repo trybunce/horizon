@@ -104,4 +104,28 @@ LUA;
             return 0
 LUA;
     }
+
+    /**
+     * Get the Lua script for moving a delayed job onto its queue right away.
+     *
+     * KEYS[1] - The delayed queue the job is waiting on, for example: queues:foo:delayed
+     * KEYS[2] - The queue to move the job to, for example: queues:foo
+     * KEYS[3] - The notification list of the queue, for example: queues:foo:notify
+     * ARGV[1] - The raw payload of the job
+     *
+     * @return string
+     */
+    public static function performNow()
+    {
+        return <<<'LUA'
+            if redis.call('zrem', KEYS[1], ARGV[1]) == 0 then
+                return 0
+            end
+
+            redis.call('rpush', KEYS[2], ARGV[1])
+            redis.call('rpush', KEYS[3], 1)
+
+            return 1
+LUA;
+    }
 }
