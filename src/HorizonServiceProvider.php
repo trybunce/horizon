@@ -122,8 +122,10 @@ class HorizonServiceProvider extends ServiceProvider
      * Register the route of the MCP web server, if it is enabled.
      *
      * The route is registered before the dashboard's catch-all route and outside its middleware
-     * group, as agents send no session or CSRF token. The configured middleware authenticate
-     * the agent first, then the viewHorizon gate decides if it may read Horizon's data.
+     * group, as agents send no session or CSRF token. Sentinel runs first, as it does for the
+     * dashboard, then the configured middleware authenticate the agent and the viewHorizon
+     * gate decides if it may read Horizon's data. The gate admits everyone in the "local"
+     * environment, so the route is only registered there when explicitly allowed.
      *
      * @return void
      */
@@ -133,9 +135,14 @@ class HorizonServiceProvider extends ServiceProvider
             return;
         }
 
+        if ($this->app->environment('local') && ! config('horizon.mcp.web.allow_local', false)) {
+            return;
+        }
+
         Route::group([
             'domain' => config('horizon.mcp.web.domain') ?: config('horizon.domain'),
             'middleware' => [
+                SentinelMiddleware::class.':horizon',
                 ...(array) config('horizon.mcp.web.middleware', []),
                 Http\Middleware\Authenticate::class,
             ],

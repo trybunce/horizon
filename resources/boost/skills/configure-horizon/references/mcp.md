@@ -37,9 +37,10 @@ Jobs are returned with their masked arguments and a few limits only. Exceptions 
         'path' => env('HORIZON_MCP_PATH'),
         'domain' => env('HORIZON_MCP_DOMAIN'),
         'middleware' => ['auth:sanctum'],
+        'allow_local' => env('HORIZON_MCP_WEB_ALLOW_LOCAL', false),
     ],
     'exception_length' => 4000,
 ],
 ```
 
-The server is then served at `/horizon/mcp` on Horizon's domain. The configured middleware run first to authenticate the agent, then the viewHorizon gate refuses anyone it does not allow with a 403. In the `local` environment that gate admits everyone, so never enable the web server on a reachable machine while `APP_ENV=local`.
+The server is then served at `/horizon/mcp` on Horizon's domain. Like the dashboard, it passes Sentinel first, then the configured middleware authenticate the agent, then the viewHorizon gate refuses anyone it does not allow with a 403. In the `local` environment that gate admits everyone, so the web server is not registered while `APP_ENV=local` unless `mcp.web.allow_local` (`HORIZON_MCP_WEB_ALLOW_LOCAL`) is true. Never allow it on a machine that others can reach.

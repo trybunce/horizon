@@ -467,8 +467,9 @@ return [
     | "mcp" below the Horizon path and the domain to Horizon's domain. The
     | middleware run first, e.g. ['auth:sanctum'], then the viewHorizon gate
     | refuses anyone it does not allow (403). In the "local" environment the
-    | gate admits everyone, so never enable the web server on a reachable
-    | machine while APP_ENV is "local".
+    | gate admits everyone, so the web server is not registered while APP_ENV
+    | is "local" unless "allow_local" is true. Never allow it on a machine
+    | that others can reach.
     |
     */
 
@@ -479,6 +480,7 @@ return [
             'path' => env('HORIZON_MCP_PATH'),
             'domain' => env('HORIZON_MCP_DOMAIN'),
             'middleware' => [],
+            'allow_local' => env('HORIZON_MCP_WEB_ALLOW_LOCAL', false),
         ],
         'exception_length' => 4000,
     ],
