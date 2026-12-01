@@ -7,6 +7,7 @@ use Illuminate\Support\Str;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\Contracts\WorkloadRepository;
+use Laravel\Horizon\QueuePauser;
 use Laravel\Horizon\WaitTimeCalculator;
 
 class RedisWorkloadRepository implements WorkloadRepository
@@ -63,14 +64,16 @@ class RedisWorkloadRepository implements WorkloadRepository
     /**
      * Get the current workload of each queue.
      *
-     * @return array<int, array{"name": string, "length": int, "wait": int, "processes": int, "split_queues": null|array<int, array{"name": string, "wait": int, "length": int}>}>
+     * @return array<int, array{"name": string, "connection": string, "length": int, "wait": int, "processes": int, "paused": bool, "split_queues": null|array<int, array{"name": string, "wait": int, "length": int, "paused": bool}>}>
      */
     public function get()
     {
         $processes = $this->processes();
 
+        $pauser = app(QueuePauser::class);
+
         return collect($this->waitTime->calculate())
-            ->map(function ($waitTime, $queue) use ($processes) {
+            ->map(function ($waitTime, $queue) use ($processes, $pauser) {
                 [$connection, $queueName] = explode(':', $queue, 2);
 
                 $totalProcesses = $processes[$queue] ?? 0;
@@ -81,19 +84,22 @@ class RedisWorkloadRepository implements WorkloadRepository
                         return [$queueName => $this->queue->connection($connection)->readyNow($queueName)];
                     });
 
-                $splitQueues = Str::contains($queue, ',') ? $length->map(function ($length, $queueName) use ($connection, $totalProcesses, &$wait) {
+                $splitQueues = Str::contains($queue, ',') ? $length->map(function ($length, $queueName) use ($connection, $totalProcesses, &$wait, $pauser) {
                     return [
                         'name' => $queueName,
                         'length' => $length,
                         'wait' => $wait += $this->waitTime->calculateTimeToClear($connection, $queueName, $totalProcesses),
+                        'paused' => $pauser->isPaused($connection, $queueName),
                     ];
                 }) : null;
 
                 return [
                     'name' => $queueName,
+                    'connection' => $connection,
                     'length' => $length->sum(),
                     'wait' => $waitTime,
                     'processes' => $totalProcesses,
+                    'paused' => $pauser->isPaused($connection, $queueName),
                     'split_queues' => $splitQueues,
                 ];
             })
