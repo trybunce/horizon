@@ -8,6 +8,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\JobSearch;
 use Laravel\Horizon\LuaScripts;
 
 class RedisJobRepository implements JobRepository
@@ -250,6 +251,46 @@ class RedisJobRepository implements JobRepository
         return $this->getJobs($this->connection()->zrange(
             $type, $afterIndex + 1, $afterIndex + 50
         ), $afterIndex + 1);
+    }
+
+    /**
+     * Search the jobs of the given type set that are within the retention window.
+     *
+     * @param  string  $type
+     * @param  \Laravel\Horizon\JobSearch  $search
+     * @param  string|int|null  $afterIndex
+     * @return array{jobs: \Illuminate\Support\Collection, total: int}
+     */
+    public function search($type, JobSearch $search, $afterIndex = null)
+    {
+        $afterIndex = $afterIndex === null ? -1 : (int) $afterIndex;
+
+        $count = $this->countJobsByType($type);
+
+        $matches = [];
+
+        for ($offset = 0; $offset < $count; $offset += 1000) {
+            $ids = array_values($this->connection()->zrange($type, $offset, min($offset + 1000, $count) - 1));
+
+            $jobs = $this->pipeline(function ($pipe) use ($ids) {
+                foreach ($ids as $id) {
+                    $pipe->hmget($id, ['name', 'arguments']);
+                }
+            });
+
+            foreach ($ids as $index => $id) {
+                [$name, $arguments] = array_values((array) ($jobs[$index] ?? [])) + [null, null];
+
+                if (is_string($name) && $search->matches($name, json_decode($arguments ?: 'null', true))) {
+                    $matches[] = $id;
+                }
+            }
+        }
+
+        return [
+            'jobs' => $this->getJobs(array_slice($matches, $afterIndex + 1, 50), $afterIndex + 1),
+            'total' => count($matches),
+        ];
     }
 
     /**

@@ -4,9 +4,12 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Http\Controllers\Concerns\SearchesJobs;
 
 class CompletedJobsController extends Controller
 {
+    use SearchesJobs;
+
     /**
      * The job repository implementation.
      *
@@ -35,6 +38,10 @@ class CompletedJobsController extends Controller
      */
     public function index(Request $request)
     {
+        if ($results = $this->searchJobs($request, 'completed_jobs')) {
+            return $results;
+        }
+
         $jobs = $this->jobs
             ->getCompleted($request->query('starting_at', -1))
             ->map(fn ($job) => $this->decode($job))

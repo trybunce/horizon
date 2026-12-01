@@ -5,9 +5,12 @@ namespace Laravel\Horizon\Http\Controllers;
 use Illuminate\Http\Request;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\TagRepository;
+use Laravel\Horizon\Http\Controllers\Concerns\SearchesJobs;
 
 class FailedJobsController extends Controller
 {
+    use SearchesJobs;
+
     /**
      * The job repository implementation.
      *
@@ -45,6 +48,10 @@ class FailedJobsController extends Controller
      */
     public function index(Request $request)
     {
+        if ($results = $this->searchJobs($request, 'failed_jobs')) {
+            return $results;
+        }
+
         $jobs = ! $request->query('tag')
             ? $this->paginate($request)
             : $this->paginateByTag($request, $request->query('tag'));

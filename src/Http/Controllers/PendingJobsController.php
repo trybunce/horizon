@@ -4,9 +4,12 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Http\Controllers\Concerns\SearchesJobs;
 
 class PendingJobsController extends Controller
 {
+    use SearchesJobs;
+
     /**
      * The job repository implementation.
      *
@@ -35,6 +38,10 @@ class PendingJobsController extends Controller
      */
     public function index(Request $request)
     {
+        if ($results = $this->searchJobs($request, 'pending_jobs')) {
+            return $results;
+        }
+
         $jobs = $this->jobs
             ->getPending($request->query('starting_at', -1))
             ->map(fn ($job) => $this->decode($job))
