@@ -36,6 +36,12 @@ Route::prefix('api')->group(function () {
     // Trend Routes...
     Route::get('/trends', 'TrendsController@index')->name('horizon.trends.index');
 
+    // Schedule Routes...
+    Route::get('/schedule', 'ScheduleController@index')->name('horizon.schedule.index');
+    Route::post('/schedule/{id}/run', 'ScheduleController@run')->name('horizon.schedule.run');
+    Route::post('/schedule/{id}/pause', 'ScheduleController@pause')->name('horizon.schedule.pause');
+    Route::delete('/schedule/{id}/pause', 'ScheduleController@resume')->name('horizon.schedule.resume');
+
     // Batches Routes...
     Route::get('/batches', 'BatchesController@index')->name('horizon.jobs-batches.index');
     Route::get('/batches/{id}', 'BatchesController@show')->name('horizon.jobs-batches.show');

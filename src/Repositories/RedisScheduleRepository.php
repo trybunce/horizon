@@ -178,6 +178,19 @@ class RedisScheduleRepository implements ScheduleRepository
     }
 
     /**
+     * Get a registered task.
+     *
+     * @param  string  $id
+     * @return array|null
+     */
+    public function task($id)
+    {
+        $task = $this->connection()->hget('schedule:tasks', $id);
+
+        return $task ? json_decode($task, true) : null;
+    }
+
+    /**
      * Get the marks of a task, keyed and ordered by minute.
      *
      * A run that started more than a day ago and never finished has no end.
@@ -347,6 +360,72 @@ class RedisScheduleRepository implements ScheduleRepository
     }
 
     /**
+     * Record that a run of a task was requested and queued.
+     *
+     * Requested runs are kept apart from the cron slots, so they never push a slot out.
+     *
+     * @param  string  $id
+     * @param  string  $run
+     * @param  string|null  $by
+     * @return void
+     */
+    public function queueRun($id, $run, $by)
+    {
+        $this->updateRun($id, $run, [
+            'run' => $run,
+            'status' => 'queued',
+            'by' => $by,
+            'queued_at' => CarbonImmutable::now()->getTimestamp(),
+        ]);
+
+        $runs = $this->storedRuns($id);
+
+        foreach (array_slice(array_keys($runs), 0, max(count($runs) - static::SLOTS, 0)) as $old) {
+            $this->connection()->hdel('schedule:runs:'.$id, $old);
+        }
+    }
+
+    /**
+     * Update a requested run of a task.
+     *
+     * @param  string  $id
+     * @param  string  $run
+     * @param  array  $attributes
+     * @return void
+     */
+    public function updateRun($id, $run, array $attributes)
+    {
+        $current = json_decode((string) $this->connection()->hget('schedule:runs:'.$id, $run), true) ?: ['run' => $run];
+
+        $this->connection()->hset('schedule:runs:'.$id, $run, json_encode(
+            array_filter(array_merge($current, $attributes), fn ($value) => ! is_null($value))
+        ));
+    }
+
+    /**
+     * Get the requested runs of a task, keyed by run ID and ordered by the time they were requested.
+     *
+     * A run that started more than a day ago and never finished has no end.
+     *
+     * @param  string  $id
+     * @return array
+     */
+    public function runs($id)
+    {
+        $threshold = CarbonImmutable::now()->getTimestamp() - static::NO_END_AFTER;
+
+        return array_map(function ($run) use ($id, $threshold) {
+            if (($run['status'] ?? null) === 'running' && ($run['started_at'] ?? 0) < $threshold) {
+                $this->updateRun($id, $run['run'], ['status' => 'no_end']);
+
+                $run['status'] = 'no_end';
+            }
+
+            return $run;
+        }, $this->storedRuns($id));
+    }
+
+    /**
      * Delete a task and its history.
      *
      * @param  string  $id
@@ -355,6 +434,7 @@ class RedisScheduleRepository implements ScheduleRepository
     public function forget($id)
     {
         $this->connection()->del('schedule:marks:'.$id);
+        $this->connection()->del('schedule:runs:'.$id);
         $this->connection()->hdel('schedule:tasks', $id);
         $this->connection()->hdel('schedule:checked', $id);
         $this->connection()->zrem('schedule:seen', $id);
@@ -377,6 +457,21 @@ class RedisScheduleRepository implements ScheduleRepository
         ksort($marks, SORT_NUMERIC);
 
         return $marks;
+    }
+
+    /**
+     * Get the stored requested runs of a task, keyed by run ID and ordered by the time they were requested.
+     *
+     * @param  string  $id
+     * @return array
+     */
+    protected function storedRuns($id)
+    {
+        return collect($this->connection()->hgetall('schedule:runs:'.$id) ?: [])
+            ->map(fn ($run) => json_decode($run, true))
+            ->filter(fn ($run) => is_array($run) && isset($run['run']))
+            ->sortBy(fn ($run) => [$run['queued_at'] ?? 0, $run['run']])
+            ->all();
     }
 
     /**

@@ -60,6 +60,14 @@ interface ScheduleRepository
     public function tasks();
 
     /**
+     * Get a registered task.
+     *
+     * @param  string  $id
+     * @return array|null
+     */
+    public function task($id);
+
+    /**
      * Get the marks of a task, keyed and ordered by minute.
      *
      * @param  string  $id
@@ -125,6 +133,34 @@ interface ScheduleRepository
      * @return bool
      */
     public function isPaused($id);
+
+    /**
+     * Record that a run of a task was requested and queued.
+     *
+     * @param  string  $id
+     * @param  string  $run
+     * @param  string|null  $by
+     * @return void
+     */
+    public function queueRun($id, $run, $by);
+
+    /**
+     * Update a requested run of a task.
+     *
+     * @param  string  $id
+     * @param  string  $run
+     * @param  array  $attributes
+     * @return void
+     */
+    public function updateRun($id, $run, array $attributes);
+
+    /**
+     * Get the requested runs of a task, keyed by run ID and ordered by the time they were requested.
+     *
+     * @param  string  $id
+     * @return array
+     */
+    public function runs($id);
 
     /**
      * Delete a task and its history.
