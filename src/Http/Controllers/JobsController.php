@@ -50,6 +50,8 @@ class JobsController extends Controller
     {
         $job->payload = json_decode($job->payload);
 
+        $job->previous_attempts = json_decode($job->previous_attempts ?? '[]') ?: [];
+
         return $job;
     }
 }

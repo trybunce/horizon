@@ -259,8 +259,8 @@ class RedisQueue extends BaseQueue
     #[\Override]
     public function migrateExpiredJobs($from, $to)
     {
-        return tap(parent::migrateExpiredJobs($from, $to), function ($jobs) use ($to) {
-            $this->event($to, new JobsMigrated($jobs === false ? [] : $jobs));
+        return tap(parent::migrateExpiredJobs($from, $to), function ($jobs) use ($from, $to) {
+            $this->event($to, (new JobsMigrated($jobs === false ? [] : $jobs))->from($from));
         });
     }
 

@@ -36,6 +36,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
         'reserved_at', 'delay', 'available_at', 'delay_type', 'pid', 'host',
+        'previous_attempts',
     ];
 
     /**
@@ -658,6 +659,23 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         $this->pipeline(function ($pipe) use ($payload, $delay) {
             $this->storeDelayedReference($pipe, $payload, $delay);
         });
+    }
+
+    /**
+     * Record the failure of an attempt that will be retried.
+     *
+     * @param  string  $id
+     * @param  array  $attempt
+     * @param  int  $limit
+     * @return void
+     */
+    public function recordAttempt($id, array $attempt, $limit)
+    {
+        $attempts = json_decode($this->connection()->hget($id, 'previous_attempts') ?: '[]', true);
+
+        $attempts[] = $attempt;
+
+        $this->connection()->hset($id, 'previous_attempts', json_encode(array_slice($attempts, -$limit)));
     }
 
     /**

@@ -17,6 +17,7 @@ trait ServiceBindings
         Listeners\TrimFailedJobs::class,
         Listeners\TrimMonitoredJobs::class,
         Lock::class,
+        ReleaseReasons::class,
         Stopwatch::class,
 
         // Repository services...

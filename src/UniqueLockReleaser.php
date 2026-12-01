@@ -173,15 +173,11 @@ class UniqueLockReleaser
      */
     protected function reportFailure($payload, Throwable $e)
     {
-        if (! class_exists($logger = 'Laravel\Horizon\JobLogger')) {
-            return;
-        }
-
         $decoded = json_decode($payload, true);
 
         $id = $decoded['uuid'] ?? $decoded['id'] ?? 'unknown';
 
-        $this->container->make($logger)->log(
+        $this->container->make(JobLogger::class)->log(
             'warning', "[job:{$id}] Unable to release the unique lock of the job: {$e->getMessage()}", [
                 'event' => 'unique_lock_not_released',
                 'job_id' => $id,
