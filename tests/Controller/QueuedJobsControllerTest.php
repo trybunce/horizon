@@ -3,7 +3,6 @@
 namespace Laravel\Horizon\Tests\Controller;
 
 use Illuminate\Bus\UniqueLock;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -49,7 +48,7 @@ class QueuedJobsControllerTest extends ControllerTest
 
         $this->actingAs(new Fakes\User)->delete('/horizon/api/jobs/'.$id)->assertNoContent();
 
-        $this->assertTrue(Cache::lock(UniqueLock::getKey(new UniqueJob('pending')), 10)->get());
+        $this->assertTrue(app(UniqueLock::class)->acquire(new UniqueJob('pending')));
     }
 
     public function test_unknown_jobs_can_not_be_deleted()

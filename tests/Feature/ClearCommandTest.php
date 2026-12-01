@@ -3,7 +3,6 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Illuminate\Bus\UniqueLock;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -89,13 +88,13 @@ class ClearCommandTest extends IntegrationTest
      */
     protected function lockIsHeld($key, $class = Jobs\UniqueJob::class)
     {
-        $lock = Cache::lock(UniqueLock::getKey(new $class($key)), 10);
+        $lock = app(UniqueLock::class);
 
-        if (! $lock->get()) {
+        if (! $lock->acquire($job = new $class($key))) {
             return true;
         }
 
-        $lock->release();
+        $lock->release($job);
 
         return false;
     }
