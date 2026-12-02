@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Tests\Feature;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Events\JobPending;
 use Laravel\Horizon\Events\JobPushed;
 use Laravel\Horizon\Tests\IntegrationTest;
@@ -33,6 +34,15 @@ class FrontOfQueueTest extends IntegrationTest
 
         $this->assertCount(2, $ids);
         $this->assertSame($back, $ids[1]);
+    }
+
+    public function test_jobs_pushed_on_front_keep_their_arguments()
+    {
+        $id = Queue::push((new Jobs\FrontOfQueueJob(42))->onFront());
+
+        $arguments = json_decode(app(JobRepository::class)->getJobs([$id])->first()->arguments, true);
+
+        $this->assertSame(42, $arguments['orderId']);
     }
 
     public function test_jobs_pushed_on_front_fire_the_pending_and_pushed_events()

@@ -232,7 +232,11 @@ class RedisQueue extends BaseQueue
     {
         $payload = (new JobPayload($payload))->prepare($this->lastPushed);
 
-        $this->event($this->getQueue($queue), new JobPending($payload->value));
+        $arguments = $this->lastPushedArguments;
+
+        $this->lastPushedArguments = null;
+
+        $this->event($this->getQueue($queue), new JobPending($payload->value, null, $arguments));
 
         $key = method_exists(parent::class, 'getQueueRedisKey')
             ? $this->getQueueRedisKey($queue)

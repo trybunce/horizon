@@ -11,6 +11,11 @@ class FrontOfQueueJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithFrontOfQueue, Queueable;
 
+    public function __construct(public $orderId = null)
+    {
+        //
+    }
+
     public function handle()
     {
         //
