@@ -61,6 +61,8 @@
             </div>
         </div>
 
+        <previous-attempts v-if="ready" :attempts="job.previous_attempts"></previous-attempts>
+
         <div class="card overflow-hidden mt-4" v-if="ready">
             <div class="card-header d-flex align-items-center justify-content-between">
                 <h2 class="h6 m-0">Data</h2>
@@ -95,10 +97,12 @@
     import phpunserialize from 'phpunserialize';
     import moment from 'moment-timezone';
     import StackTrace from './../../components/Stacktrace.vue';
+    import PreviousAttempts from './../../components/PreviousAttempts.vue';
 
     export default {
         components: {
             'stack-trace': StackTrace,
+            'previous-attempts': PreviousAttempts,
         },
 
         data() {

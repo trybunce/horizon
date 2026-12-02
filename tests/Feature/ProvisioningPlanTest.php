@@ -141,4 +141,25 @@ class ProvisioningPlanTest extends IntegrationTest
 
         $this->assertSame('30,60', $results['local']['supervisor-2']->backoff);
     }
+
+    public function test_supervisors_with_a_timeout_not_below_retry_after_are_reported()
+    {
+        config(['queue.connections.redis.retry_after' => 90]);
+
+        $plan = [
+            'production' => [
+                'safe' => ['connection' => 'redis', 'queue' => 'default', 'timeout' => 60],
+                'equal' => ['connection' => 'redis', 'queue' => 'default', 'timeout' => 90],
+                'above' => ['connection' => 'redis', 'queue' => 'default', 'timeout' => 120],
+                'unlimited' => ['connection' => 'redis', 'queue' => 'default', 'timeout' => 0],
+            ],
+        ];
+
+        $mismatches = (new ProvisioningPlan(MasterSupervisor::name(), $plan))->timeoutMismatches('production');
+
+        $this->assertSame([
+            ['supervisor' => 'equal', 'connection' => 'redis', 'timeout' => 90, 'retry_after' => 90],
+            ['supervisor' => 'above', 'connection' => 'redis', 'timeout' => 120, 'retry_after' => 90],
+        ], $mismatches);
+    }
 }

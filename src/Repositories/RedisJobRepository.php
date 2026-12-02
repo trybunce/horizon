@@ -29,7 +29,7 @@ class RedisJobRepository implements JobRepository
     public $keys = [
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
-        'reserved_at', 'delay',
+        'reserved_at', 'delay', 'previous_attempts',
     ];
 
     /**
@@ -380,6 +380,23 @@ class RedisJobRepository implements JobRepository
                 'reserved_at' => $time,
             ]
         );
+    }
+
+    /**
+     * Record the failure of an attempt that will be retried.
+     *
+     * @param  string  $id
+     * @param  array  $attempt
+     * @param  int  $limit
+     * @return void
+     */
+    public function recordAttempt($id, array $attempt, $limit)
+    {
+        $attempts = json_decode($this->connection()->hget($id, 'previous_attempts') ?: '[]', true);
+
+        $attempts[] = $attempt;
+
+        $this->connection()->hset($id, 'previous_attempts', json_encode(array_slice($attempts, -$limit)));
     }
 
     /**

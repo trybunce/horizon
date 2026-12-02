@@ -87,6 +87,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Job Lifecycle Log Channel
+    |--------------------------------------------------------------------------
+    |
+    | When set, Horizon logs every transition a queued job makes to this log
+    | channel. Each event uses a fixed level, so the channel's own level
+    | controls the volume. Leave this empty to turn the logging off.
+    |
+    */
+
+    'log_channel' => env('HORIZON_LOG_CHANNEL'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Previous Attempt Failures
+    |--------------------------------------------------------------------------
+    |
+    | When an attempt throws but the job will be retried, Horizon keeps the
+    | failure so it can be shown with the job. This is the number of these
+    | failures kept per job, oldest dropped first. Use 0 to keep none.
+    |
+    */
+
+    'attempt_exceptions' => 1,
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |
