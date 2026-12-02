@@ -189,27 +189,29 @@
                 <line-chart v-if="restartSeries.length" :key="restartsBy" :labels="labels" :series="restartSeries"/>
             </div>
 
-            <table class="table table-hover mb-0" v-if="ready && restartsBy === 'supervisor' && supervisorRestarts.groups.length">
-                <thead>
-                <tr>
-                    <th>Supervisor</th>
-                    <th>Queues</th>
-                    <th class="text-end table-fit" v-for="reason in Object.keys(supervisorRestarts.groups[0].reasons)" :key="reason">{{ reasonLabel(reason) }}</th>
-                    <th class="text-end table-fit" title="The highest memory a worker reported when it stopped">Memory At Exit</th>
-                    <th class="text-end table-fit" title="The average number of jobs a worker had processed when it stopped">Jobs At Exit</th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="ready && restartsBy === 'supervisor' && supervisorRestarts.groups.length">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Supervisor</th>
+                        <th>Queues</th>
+                        <th class="text-end table-fit" v-for="reason in Object.keys(supervisorRestarts.groups[0].reasons)" :key="reason">{{ reasonLabel(reason) }}</th>
+                        <th class="text-end table-fit" title="The highest memory a worker reported when it stopped">Memory At Exit</th>
+                        <th class="text-end table-fit" title="The average number of jobs a worker had processed when it stopped">Jobs At Exit</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="group in supervisorRestarts.groups" :key="group.supervisor + group.queue">
-                    <td>{{ group.supervisor }}</td>
-                    <td class="text-muted">{{ group.queue.replace(/,/g, ', ') }}</td>
-                    <td class="text-end text-muted table-fit" v-for="(count, reason) in group.reasons" :key="reason">{{ count.toLocaleString() }}</td>
-                    <td class="text-end text-muted table-fit">{{ formatBytes(group.memory) }}</td>
-                    <td class="text-end text-muted table-fit">{{ group.jobs === null ? '-' : group.jobs.toLocaleString() }}</td>
-                </tr>
-                </tbody>
-            </table>
+                    <tbody>
+                    <tr v-for="group in supervisorRestarts.groups" :key="group.supervisor + group.queue">
+                        <td class="wrap-cell">{{ group.supervisor }}</td>
+                        <td class="text-muted wrap-cell">{{ group.queue.replace(/,/g, ', ') }}</td>
+                        <td class="text-end text-muted table-fit" v-for="(count, reason) in group.reasons" :key="reason">{{ count.toLocaleString() }}</td>
+                        <td class="text-end text-muted table-fit">{{ formatBytes(group.memory) }}</td>
+                        <td class="text-end text-muted table-fit">{{ group.jobs === null ? '-' : group.jobs.toLocaleString() }}</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="row">

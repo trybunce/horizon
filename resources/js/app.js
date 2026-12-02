@@ -30,7 +30,14 @@ const app = createApp({
                 confirmationCancel: null,
             },
             autoLoadsNewEntries: localStorage[LOCALSTORAGE_AUTOLOAD_KEY] === '1',
+            sidebarOpen: false,
         };
+    },
+
+    watch: {
+        $route() {
+            this.sidebarOpen = false;
+        },
     },
 });
 

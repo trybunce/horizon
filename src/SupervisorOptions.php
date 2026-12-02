@@ -180,6 +180,13 @@ class SupervisorOptions
     public $json = false;
 
     /**
+     * The weight of each queue when the workers process their queues in weighted order.
+     *
+     * @var array<string, int>
+     */
+    public $queueWeights = [];
+
+    /**
      * Create a new worker options instance.
      *
      * @param  string  $name
@@ -204,6 +211,7 @@ class SupervisorOptions
      * @param  int  $rest
      * @param  string|null  $autoScalingStrategy
      * @param  bool  $json
+     * @param  array<string, int>  $queueWeights
      */
     public function __construct(
         $name,
@@ -228,6 +236,7 @@ class SupervisorOptions
         $rest = 0,
         $autoScalingStrategy = 'time',
         $json = false,
+        $queueWeights = [],
     ) {
         $this->name = $name;
         $this->connection = $connection;
@@ -251,6 +260,7 @@ class SupervisorOptions
         $this->rest = $rest;
         $this->autoScalingStrategy = $autoScalingStrategy;
         $this->json = $json;
+        $this->queueWeights = $queueWeights;
     }
 
     /**
@@ -366,6 +376,7 @@ class SupervisorOptions
             'rest' => $this->rest,
             'autoScalingStrategy' => $this->autoScalingStrategy,
             'json' => $this->json,
+            'queueWeights' => $this->queueWeights,
         ];
     }
 

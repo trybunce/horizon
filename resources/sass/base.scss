@@ -9,10 +9,6 @@ body {
     max-width: 1440px;
 }
 
-html {
-    min-width: 1140px;
-}
-
 [v-cloak] {
     display: none;
 }
@@ -81,6 +77,12 @@ svg.icon {
         background-color: $card-cap-bg;
         border-bottom: none;
         min-height: 60px;
+
+        &.d-flex,
+        .d-flex {
+            flex-wrap: wrap;
+            row-gap: 0.5rem;
+        }
 
         .btn-group {
             .btn {
@@ -375,4 +377,68 @@ button:hover {
 
 .table > :not(:first-child) {
     border-top: none;
+}
+
+// Below the lg breakpoint, the sidebar becomes a menu toggled from the header, the
+// content takes the full width and long names wrap instead of widening the page.
+@include media-breakpoint-down(lg) {
+    .header {
+        .logo {
+            min-width: 0;
+
+            svg {
+                flex-shrink: 0;
+            }
+        }
+
+        h1 {
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .sidebar {
+        display: none;
+        margin-bottom: 1.5rem;
+
+        &.show {
+            display: block;
+        }
+
+        .nav {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+            column-gap: 0.5rem;
+        }
+    }
+
+    .card-header h2,
+    .card-body .row > .col,
+    .stats {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .table-responsive .wrap-cell {
+        min-width: 12rem;
+
+        &,
+        code {
+            overflow-wrap: anywhere;
+        }
+    }
+}
+
+// On phones, tables scroll sideways instead of squeezing their columns: only the
+// cells holding names or free text wrap, inside a column of a readable width.
+@include media-breakpoint-down(md) {
+    .table-responsive .table {
+        th,
+        td:not(.wrap-cell) {
+            white-space: nowrap;
+        }
+
+        .wrap-cell {
+            min-width: 16rem;
+        }
+    }
 }

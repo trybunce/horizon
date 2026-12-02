@@ -5,6 +5,7 @@ namespace Laravel\Horizon;
 use Exception;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Laravel\Horizon\Contracts\HorizonCommandQueue;
 use Laravel\Horizon\Events\MasterSupervisorDeployed;
 use Laravel\Horizon\MasterSupervisorCommands\AddSupervisor;
@@ -219,6 +220,12 @@ class ProvisioningPlan
 
         if (isset($options['minProcesses']) && $options['minProcesses'] < 1) {
             throw new Exception("The value of [{$supervisor}.minProcesses] must be greater than 0.");
+        }
+
+        if (! empty($options['queueWeights']) && ! in_array($options['balance'] ?? 'off', [false, 'off'], true)) {
+            throw new InvalidArgumentException(
+                "The [{$supervisor}.queueWeights] option only applies when [balance] is false; each queue gets its own pool when balancing."
+            );
         }
 
         $options['parentId'] = getmypid();

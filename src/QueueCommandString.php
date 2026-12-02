@@ -57,6 +57,14 @@ class QueueCommandString
             $options->queue, $options->sleep, $options->timeout, $options->maxTries, $options->rest
         );
 
+        if (! empty($options->queueWeights)) {
+            $weights = collect($options->queueWeights)
+                ->map(fn ($weight, $queue) => "{$queue}:{$weight}")
+                ->implode(',');
+
+            $string .= " --weights=\"{$weights}\"";
+        }
+
         if ($options->force) {
             $string .= ' --force';
         }
@@ -70,5 +78,24 @@ class QueueCommandString
         }
 
         return $string;
+    }
+
+    /**
+     * Parse a "--weights" option string such as "high:3,default:2" into queue weights.
+     *
+     * @param  string|null  $weights
+     * @return array<string, int>
+     */
+    public static function parseWeights($weights)
+    {
+        return collect(explode(',', (string) $weights))
+            ->filter(fn ($pair) => str_contains($pair, ':'))
+            ->mapWithKeys(function ($pair) {
+                // Queue names may contain colons, so the weight follows the last one...
+                $separator = strrpos($pair, ':');
+
+                return [substr($pair, 0, $separator) => (int) substr($pair, $separator + 1)];
+            })
+            ->all();
     }
 }

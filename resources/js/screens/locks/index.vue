@@ -192,8 +192,8 @@
             </div>
 
             <div class="card-bg-secondary">
-                <div class="d-flex">
-                    <div class="w-25">
+                <div class="row g-0 stats">
+                    <div class="col-6 col-md-3">
                         <div class="p-4">
                             <small class="text-muted fw-bold">Locks Held</small>
 
@@ -204,7 +204,7 @@
                         </div>
                     </div>
 
-                    <div class="w-25">
+                    <div class="col-6 col-md-3">
                         <div class="p-4">
                             <small class="text-muted fw-bold">Dispatches Skipped (24h)</small>
 
@@ -212,7 +212,7 @@
                         </div>
                     </div>
 
-                    <div class="w-25">
+                    <div class="col-6 col-md-3">
                         <div class="p-4">
                             <small class="text-muted fw-bold">Jobs Held Back (24h)</small>
 
@@ -220,7 +220,7 @@
                         </div>
                     </div>
 
-                    <div class="w-25">
+                    <div class="col-6 col-md-3">
                         <div class="p-4">
                             <small class="text-muted fw-bold">Throttled Exceptions (24h)</small>
 
@@ -259,48 +259,50 @@
                 <span>{{ onlyFlagged ? 'There are no flagged locks.' : 'There are no held locks.' }}</span>
             </div>
 
-            <table v-if="ready && locks.length > 0" class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Job</th>
-                    <th>State</th>
-                    <th>Held For</th>
-                    <th>Expires</th>
-                    <th class="text-end"></th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="ready && locks.length > 0">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th>State</th>
+                        <th>Held For</th>
+                        <th>Expires</th>
+                        <th class="text-end"></th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="lock in locks" :key="lock.key">
-                    <td>
-                        <span :title="lock.job">{{ lock.job ? jobBaseName(lock.job) : lock.key }}</span>
-                        <small class="ms-1 badge badge-secondary badge-sm">{{ lock.kind }}</small>
+                    <tbody>
+                    <tr v-for="lock in locks" :key="lock.key">
+                        <td class="wrap-cell">
+                            <span :title="lock.job">{{ lock.job ? jobBaseName(lock.job) : lock.key }}</span>
+                            <small class="ms-1 badge badge-secondary badge-sm">{{ lock.kind }}</small>
 
-                        <br>
+                            <br>
 
-                        <small class="text-muted" :title="lock.key">
-                            <template v-if="lock.unique_id">ID: {{ lock.unique_id }} | </template>
-                            <router-link v-if="lock.job_id && lock.state != 'job_missing' && lock.state != 'unlinked'" :to="{ name: 'job-preview', params: { type: 'pending', jobId: lock.job_id } }">
-                                Job
-                            </router-link>
-                            <template v-else>Job {{ lock.job_id || '-' }}</template>
-                        </small>
-                    </td>
-                    <td>
-                        <span class="badge badge-sm" :class="state(lock.state).badge" :title="state(lock.state).help">
-                            {{ state(lock.state).label }}
-                        </span>
-                    </td>
-                    <td class="text-muted">{{ since(lock.held_since) }}</td>
-                    <td class="text-muted">{{ lock.expires_at ? readableTimestamp(lock.expires_at) : 'Never' }}</td>
-                    <td class="text-end">
-                        <button v-if="lock.owner && lock.state != 'foreign_owner'" class="btn btn-outline-danger btn-sm" @click="release(lock)">
-                            Release
-                        </button>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+                            <small class="text-muted" :title="lock.key">
+                                <template v-if="lock.unique_id">ID: {{ lock.unique_id }} | </template>
+                                <router-link v-if="lock.job_id && lock.state != 'job_missing' && lock.state != 'unlinked'" :to="{ name: 'job-preview', params: { type: 'pending', jobId: lock.job_id } }">
+                                    Job
+                                </router-link>
+                                <template v-else>Job {{ lock.job_id || '-' }}</template>
+                            </small>
+                        </td>
+                        <td>
+                            <span class="badge badge-sm" :class="state(lock.state).badge" :title="state(lock.state).help">
+                                {{ state(lock.state).label }}
+                            </span>
+                        </td>
+                        <td class="text-muted">{{ since(lock.held_since) }}</td>
+                        <td class="text-muted">{{ lock.expires_at ? readableTimestamp(lock.expires_at) : 'Never' }}</td>
+                        <td class="text-end">
+                            <button v-if="lock.owner && lock.state != 'foreign_owner'" class="btn btn-outline-danger btn-sm" @click="release(lock)">
+                                Release
+                            </button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="card overflow-hidden mt-4">
@@ -316,39 +318,43 @@
                 <span>No dispatches were skipped because their unique lock was held.</span>
             </div>
 
-            <table v-if="!showRecentSkips && discardGroups.length > 0" class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Job</th>
-                    <th class="text-end">Skipped</th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="!showRecentSkips && discardGroups.length > 0">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th class="text-end">Skipped</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="group in discardGroups" :key="group.job">
-                    <td :title="group.job">{{ jobBaseName(group.job) }}</td>
-                    <td class="text-end text-muted">{{ group.count.toLocaleString() }}</td>
-                </tr>
-                </tbody>
-            </table>
+                    <tbody>
+                    <tr v-for="group in discardGroups" :key="group.job">
+                        <td class="wrap-cell" :title="group.job">{{ jobBaseName(group.job) }}</td>
+                        <td class="text-end text-muted">{{ group.count.toLocaleString() }}</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
 
-            <table v-if="showRecentSkips" class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Job</th>
-                    <th>Unique ID</th>
-                    <th class="text-end">Skipped At</th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="showRecentSkips">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th>Unique ID</th>
+                        <th class="text-end">Skipped At</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="(skip, index) in skipped" :key="index">
-                    <td :title="skip.job">{{ jobBaseName(skip.job) }}</td>
-                    <td class="text-muted">{{ skip.unique_id }}</td>
-                    <td class="text-end text-muted">{{ readableTimestamp(skip.at) }}</td>
-                </tr>
-                </tbody>
-            </table>
+                    <tbody>
+                    <tr v-for="(skip, index) in skipped" :key="index">
+                        <td class="wrap-cell" :title="skip.job">{{ jobBaseName(skip.job) }}</td>
+                        <td class="text-muted">{{ skip.unique_id }}</td>
+                        <td class="text-end text-muted">{{ readableTimestamp(skip.at) }}</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div v-if="showDebounces" class="card overflow-hidden mt-4">
@@ -360,25 +366,27 @@
                 <span>No debounced jobs were dispatched.</span>
             </div>
 
-            <table v-else class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Job</th>
-                    <th class="text-end">Queued</th>
-                    <th class="text-end">Superseded</th>
-                    <th class="text-end">Forced By Max Wait</th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-else>
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th class="text-end">Queued</th>
+                        <th class="text-end">Superseded</th>
+                        <th class="text-end">Forced By Max Wait</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="debounce in debounces" :key="debounce.job">
-                    <td :title="debounce.job">{{ jobBaseName(debounce.job) }}</td>
-                    <td class="text-end text-muted">{{ debounce.counts.queued.toLocaleString() }}</td>
-                    <td class="text-end text-muted">{{ debounce.counts.superseded.toLocaleString() }}</td>
-                    <td class="text-end text-muted">{{ debounce.counts.forced.toLocaleString() }}</td>
-                </tr>
-                </tbody>
-            </table>
+                    <tbody>
+                    <tr v-for="debounce in debounces" :key="debounce.job">
+                        <td class="wrap-cell" :title="debounce.job">{{ jobBaseName(debounce.job) }}</td>
+                        <td class="text-end text-muted">{{ debounce.counts.queued.toLocaleString() }}</td>
+                        <td class="text-end text-muted">{{ debounce.counts.superseded.toLocaleString() }}</td>
+                        <td class="text-end text-muted">{{ debounce.counts.forced.toLocaleString() }}</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="card overflow-hidden mt-4">
@@ -390,34 +398,36 @@
                 <span>No job was held back by Horizon's job middleware.</span>
             </div>
 
-            <table v-if="limits.length > 0" class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Limit</th>
-                    <th>Job</th>
-                    <th>Config</th>
-                    <th class="text-end">Held Back</th>
-                    <th class="text-end">Dropped</th>
-                    <th class="text-end">Exceptions</th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="limits.length > 0">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Limit</th>
+                        <th>Job</th>
+                        <th>Config</th>
+                        <th class="text-end">Held Back</th>
+                        <th class="text-end">Dropped</th>
+                        <th class="text-end">Exceptions</th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="limit in limits" :key="limit.type + limit.name + limit.job">
-                    <td>
-                        {{ limit.name }}
-                        <small class="ms-1 badge badge-secondary badge-sm">{{ limit.type.replace('_', ' ') }}</small>
-                    </td>
-                    <td :title="limit.job">{{ jobBaseName(limit.job) }}</td>
-                    <td class="text-muted">{{ describeConfig(limit) }}</td>
-                    <td class="text-end text-muted">{{ limit.released.toLocaleString() }}</td>
-                    <td class="text-end" :class="limit.dropped ? 'text-danger' : 'text-muted'">{{ limit.dropped.toLocaleString() }}</td>
-                    <td class="text-end text-muted" :title="limit.last_exception ? limit.last_exception.class + ': ' + limit.last_exception.message + ' (' + limit.last_exception.location + ')' : ''">
-                        {{ limit.exceptions.toLocaleString() }}
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+                    <tbody>
+                    <tr v-for="limit in limits" :key="limit.type + limit.name + limit.job">
+                        <td class="wrap-cell">
+                            {{ limit.name }}
+                            <small class="ms-1 badge badge-secondary badge-sm">{{ limit.type.replace('_', ' ') }}</small>
+                        </td>
+                        <td class="wrap-cell" :title="limit.job">{{ jobBaseName(limit.job) }}</td>
+                        <td class="text-muted">{{ describeConfig(limit) }}</td>
+                        <td class="text-end text-muted">{{ limit.released.toLocaleString() }}</td>
+                        <td class="text-end" :class="limit.dropped ? 'text-danger' : 'text-muted'">{{ limit.dropped.toLocaleString() }}</td>
+                        <td class="text-end text-muted" :title="limit.last_exception ? limit.last_exception.class + ': ' + limit.last_exception.message + ' (' + limit.last_exception.location + ')' : ''">
+                            {{ limit.exceptions.toLocaleString() }}
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </template>

@@ -153,30 +153,32 @@
             <span>There aren't any jobs for this tag.</span>
         </div>
 
-        <table v-if="ready && jobs.length > 0" class="table table-hover mb-0">
-            <thead>
-            <tr>
-                <th>Job</th>
-                <th>Queued</th>
-                <th v-if="type == 'jobs'">Completed</th>
-                <th class="text-end" v-if="type == 'jobs'">Runtime</th>
-                <th class="text-end" v-if="type == 'failed'">Failed</th>
-            </tr>
-            </thead>
+        <div class="table-responsive" v-if="ready && jobs.length > 0">
+            <table class="table table-hover mb-0">
+                <thead>
+                <tr>
+                    <th>Job</th>
+                    <th>Queued</th>
+                    <th v-if="type == 'jobs'">Completed</th>
+                    <th class="text-end" v-if="type == 'jobs'">Runtime</th>
+                    <th class="text-end" v-if="type == 'failed'">Failed</th>
+                </tr>
+                </thead>
 
-            <tbody>
-            <tr v-if="hasNewEntries && !this.$root.autoLoadsNewEntries" key="newEntries" class="dontanimate">
-                <td colspan="100" class="text-center card-bg-secondary py-2">
-                    <small><a href="#" v-on:click.prevent="loadNewEntries" v-if="!loadingNewEntries">Load New Entries</a></small>
+                <tbody>
+                <tr v-if="hasNewEntries && !this.$root.autoLoadsNewEntries" key="newEntries" class="dontanimate">
+                    <td colspan="100" class="text-center card-bg-secondary py-2">
+                        <small><a href="#" v-on:click.prevent="loadNewEntries" v-if="!loadingNewEntries">Load New Entries</a></small>
 
-                    <small v-if="loadingNewEntries">Loading...</small>
-                </td>
-            </tr>
+                        <small v-if="loadingNewEntries">Loading...</small>
+                    </td>
+                </tr>
 
-            <component v-for="job in jobs" :key="job.id" :job="job" is="job-row">
-            </component>
-            </tbody>
-        </table>
+                <component v-for="job in jobs" :key="job.id" :job="job" is="job-row">
+                </component>
+                </tbody>
+            </table>
+        </div>
 
         <div v-if="ready && jobs.length" class="p-3 d-flex justify-content-between border-top">
             <button @click="previous" class="btn btn-secondary btn-sm" :disabled="page==1">Previous</button>

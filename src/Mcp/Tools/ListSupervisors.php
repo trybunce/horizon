@@ -28,7 +28,7 @@ class ListSupervisors extends Tool
     protected $options = [
         'connection', 'queue', 'balance', 'autoScalingStrategy', 'minProcesses', 'maxProcesses',
         'balanceMaxShift', 'balanceCooldown', 'memory', 'timeout', 'maxTries', 'backoff',
-        'maxTime', 'maxJobs', 'sleep', 'rest', 'nice', 'force',
+        'maxTime', 'maxJobs', 'sleep', 'rest', 'nice', 'force', 'queueWeights',
     ];
 
     /**

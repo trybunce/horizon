@@ -234,8 +234,8 @@
                 <h2 class="h6 m-0">Schedule</h2>
             </div>
 
-            <div class="card-bg-secondary d-flex" v-if="ready">
-                <div class="w-25 p-4">
+            <div class="card-bg-secondary row g-0 stats" v-if="ready">
+                <div class="col-6 col-md-4 col-lg p-4">
                     <small class="text-muted fw-bold">Last Tick</small>
 
                     <p class="h4 mt-2 mb-0" :title="lastTick ? readableTimestamp(lastTick.at) : ''">{{ lastTick ? relative(lastTick.at) : '-' }}</p>
@@ -243,25 +243,25 @@
                     <small v-if="lastTick">{{ lastTick.host }}</small>
                 </div>
 
-                <div class="w-25 p-4">
+                <div class="col-6 col-md-4 col-lg p-4">
                     <small class="text-muted fw-bold">Tasks</small>
 
                     <p class="h4 mt-2 mb-0">{{ counts.tasks }}</p>
                 </div>
 
-                <div class="w-25 p-4">
+                <div class="col-6 col-md-4 col-lg p-4">
                     <small class="text-muted fw-bold">Failed Last Run</small>
 
                     <p class="h4 mt-2 mb-0" :class="{ 'text-danger': counts.failed }">{{ counts.failed }}</p>
                 </div>
 
-                <div class="w-25 p-4">
+                <div class="col-6 col-md-4 col-lg p-4">
                     <small class="text-muted fw-bold">Missed</small>
 
                     <p class="h4 mt-2 mb-0" :class="{ 'text-warning': counts.missed }">{{ counts.missed }}</p>
                 </div>
 
-                <div class="w-25 p-4">
+                <div class="col-6 col-md-4 col-lg p-4">
                     <small class="text-muted fw-bold">Paused</small>
 
                     <p class="h4 mt-2 mb-0">{{ counts.paused }}</p>
@@ -280,75 +280,77 @@
                 <span>No scheduler has reported any task yet.</span>
             </div>
 
-            <table v-if="ready && tasks.length" class="table table-hover mb-0">
-                <thead>
-                <tr>
-                    <th>Task</th>
-                    <th>Schedule</th>
-                    <th>Next Due</th>
-                    <th>Last Run</th>
-                    <th>Recent Runs</th>
-                    <th></th>
-                </tr>
-                </thead>
+            <div class="table-responsive" v-if="ready && tasks.length">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Task</th>
+                        <th>Schedule</th>
+                        <th>Next Due</th>
+                        <th>Last Run</th>
+                        <th>Recent Runs</th>
+                        <th></th>
+                    </tr>
+                    </thead>
 
-                <tbody>
-                <tr v-for="task in tasks" :key="task.id">
-                    <td class="schedule-task">
-                        <span class="badge badge-secondary badge-sm me-1">{{ task.type }}</span>
-                        <span :title="task.command || task.name">{{ task.name }}</span>
+                    <tbody>
+                    <tr v-for="task in tasks" :key="task.id">
+                        <td class="schedule-task wrap-cell">
+                            <span class="badge badge-secondary badge-sm me-1">{{ task.type }}</span>
+                            <span :title="task.command || task.name">{{ task.name }}</span>
 
-                        <div class="mt-1" v-if="flags(task).length">
-                            <span class="badge badge-info badge-sm me-1" v-for="flag in flags(task)" :key="flag">{{ flag }}</span>
-                        </div>
+                            <div class="mt-1" v-if="flags(task).length">
+                                <span class="badge badge-info badge-sm me-1" v-for="flag in flags(task)" :key="flag">{{ flag }}</span>
+                            </div>
 
-                        <small class="d-block text-danger text-truncate mt-1" v-if="lastException(task)" :title="lastException(task)">
-                            {{ lastException(task) }}
-                        </small>
-                    </td>
-
-                    <td class="table-fit">
-                        <code>{{ task.expression }}</code>
-                        <small class="d-block text-muted">{{ task.timezone }}</small>
-                        <small class="d-block text-muted" v-if="task.repeat_seconds">every {{ task.repeat_seconds }}s</small>
-                    </td>
-
-                    <td class="table-fit">
-                        <span v-if="task.paused" class="badge badge-secondary">Paused</span>
-                        <span v-else-if="task.next_due" :title="readableTimestamp(task.next_due)">{{ relative(task.next_due) }}</span>
-                        <span v-else>-</span>
-                    </td>
-
-                    <td class="table-fit">
-                        <template v-if="task.last_run">
-                            <span class="badge" :class="statusClass(task.last_run.status)">{{ statusLabel(task.last_run.status) }}</span>
-                            <small class="d-block text-muted" :title="readableTimestamp(task.last_run.at)">
-                                {{ relative(task.last_run.at) }}<span v-if="task.last_run.duration !== undefined">, {{ duration(task.last_run.duration) }}</span>
+                            <small class="d-block text-danger text-truncate mt-1" v-if="lastException(task)" :title="lastException(task)">
+                                {{ lastException(task) }}
                             </small>
-                            <small class="d-block text-muted" v-if="task.last_run.by">by {{ task.last_run.by }}</small>
-                        </template>
-                        <span v-else>-</span>
-                    </td>
+                        </td>
 
-                    <td class="table-fit">
-                        <div class="d-flex align-items-center schedule-marks">
-                            <span v-for="mark in recentMarks(task)" :key="(mark.requested ? 'run-' + mark.run : 'slot-') + mark.at"
-                                  class="schedule-mark" :class="markClass(mark)" :title="markTitle(mark)"></span>
-                        </div>
-                    </td>
+                        <td class="table-fit">
+                            <code>{{ task.expression }}</code>
+                            <small class="d-block text-muted">{{ task.timezone }}</small>
+                            <small class="d-block text-muted" v-if="task.repeat_seconds">every {{ task.repeat_seconds }}s</small>
+                        </td>
 
-                    <td class="table-fit text-end">
-                        <button class="btn btn-sm btn-outline-secondary me-2" :disabled="busy[task.id]" @click="togglePause(task)">
-                            {{ task.paused ? 'Resume' : 'Pause' }}
-                        </button>
+                        <td class="table-fit">
+                            <span v-if="task.paused" class="badge badge-secondary">Paused</span>
+                            <span v-else-if="task.next_due" :title="readableTimestamp(task.next_due)">{{ relative(task.next_due) }}</span>
+                            <span v-else>-</span>
+                        </td>
 
-                        <button class="btn btn-sm btn-outline-primary" :disabled="busy[task.id]" @click="runNow(task)">
-                            Run Now
-                        </button>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+                        <td class="table-fit">
+                            <template v-if="task.last_run">
+                                <span class="badge" :class="statusClass(task.last_run.status)">{{ statusLabel(task.last_run.status) }}</span>
+                                <small class="d-block text-muted" :title="readableTimestamp(task.last_run.at)">
+                                    {{ relative(task.last_run.at) }}<span v-if="task.last_run.duration !== undefined">, {{ duration(task.last_run.duration) }}</span>
+                                </small>
+                                <small class="d-block text-muted" v-if="task.last_run.by">by {{ task.last_run.by }}</small>
+                            </template>
+                            <span v-else>-</span>
+                        </td>
+
+                        <td class="table-fit">
+                            <div class="d-flex align-items-center schedule-marks">
+                                <span v-for="mark in recentMarks(task)" :key="(mark.requested ? 'run-' + mark.run : 'slot-') + mark.at"
+                                      class="schedule-mark" :class="markClass(mark)" :title="markTitle(mark)"></span>
+                            </div>
+                        </td>
+
+                        <td class="table-fit text-end">
+                            <button class="btn btn-sm btn-outline-secondary me-2" :disabled="busy[task.id]" @click="togglePause(task)">
+                                {{ task.paused ? 'Resume' : 'Pause' }}
+                            </button>
+
+                            <button class="btn btn-sm btn-outline-primary" :disabled="busy[task.id]" @click="runNow(task)">
+                                Run Now
+                            </button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </template>

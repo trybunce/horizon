@@ -97,6 +97,20 @@ class MonitoringToolsTest extends McpTestCase
         $this->assertSame(['emails'], $pool['paused_queues']);
     }
 
+    public function test_list_supervisors_reports_queue_weights()
+    {
+        $master = new MasterSupervisor;
+        $master->name = 'risa';
+        resolve(MasterSupervisorRepository::class)->update($master);
+
+        $options = new SupervisorOptions('risa:pool', 'redis', 'high,default', balance: 'off', queueWeights: ['high' => 3]);
+        resolve(SupervisorRepository::class)->update(new Supervisor($options));
+
+        $pool = HorizonServer::tool(ListSupervisors::class)->data()['masters'][0]['supervisors'][0];
+
+        $this->assertSame(['high' => 3], $pool['options']['queueWeights']);
+    }
+
     public function test_get_metrics_lists_measured_entries_with_totals_and_one_entry_history()
     {
         $metrics = resolve(MetricsRepository::class);

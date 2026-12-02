@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Illuminate\Support\Facades\Redis;
+use InvalidArgumentException;
 use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\MasterSupervisorCommands\AddSupervisor;
 use Laravel\Horizon\ProvisioningPlan;
@@ -161,5 +162,51 @@ class ProvisioningPlanTest extends IntegrationTest
             ['supervisor' => 'equal', 'connection' => 'redis', 'timeout' => 90, 'retry_after' => 90],
             ['supervisor' => 'above', 'connection' => 'redis', 'timeout' => 120, 'retry_after' => 90],
         ], $mismatches);
+    }
+
+    public function test_queue_weights_require_balancing_to_be_off()
+    {
+        $plan = [
+            'production' => [
+                'supervisor-1' => [
+                    'connection' => 'redis',
+                    'queue' => ['high', 'default'],
+                    'balance' => 'auto',
+                    'queue_weights' => ['high' => 3, 'default' => 1],
+                ],
+            ],
+        ];
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'The [supervisor-1.queueWeights] option only applies when [balance] is false; each queue gets its own pool when balancing.'
+        );
+
+        new ProvisioningPlan(MasterSupervisor::name(), $plan);
+    }
+
+    public function test_queue_weights_are_converted_when_balancing_is_off()
+    {
+        $plan = [
+            'production' => [
+                'supervisor-1' => [
+                    'connection' => 'redis',
+                    'queue' => ['high', 'default'],
+                    'balance' => false,
+                    'queueWeights' => ['high' => 3, 'default' => 1],
+                ],
+                'supervisor-2' => [
+                    'connection' => 'redis',
+                    'queue' => ['high', 'default'],
+                    'balance' => 'off',
+                    'queueWeights' => ['high' => 2],
+                ],
+            ],
+        ];
+
+        $results = (new ProvisioningPlan(MasterSupervisor::name(), $plan))->toSupervisorOptions();
+
+        $this->assertSame(['high' => 3, 'default' => 1], $results['production']['supervisor-1']->queueWeights);
+        $this->assertSame(['high' => 2], $results['production']['supervisor-2']->queueWeights);
     }
 }

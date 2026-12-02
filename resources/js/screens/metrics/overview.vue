@@ -278,36 +278,38 @@
             </div>
         </div>
 
-        <table v-if="ready && items.length > 0" class="table table-hover mb-0">
-            <thead>
-            <tr>
-                <th role="button" @click="sort('name')">
-                    {{ nameTitle }}
-                    <span v-if="sortBy === 'name'">{{ sortDesc ? '&darr;' : '&uarr;' }}</span>
-                </th>
+        <div class="table-responsive" v-if="ready && items.length > 0">
+            <table class="table table-hover mb-0">
+                <thead>
+                <tr>
+                    <th role="button" @click="sort('name')">
+                        {{ nameTitle }}
+                        <span v-if="sortBy === 'name'">{{ sortDesc ? '&darr;' : '&uarr;' }}</span>
+                    </th>
 
-                <th role="button" class="text-end table-fit" v-for="column in columns" :key="column.key" @click="sort(column.key)">
-                    {{ column.title }}
-                    <span v-if="sortBy === column.key">{{ sortDesc ? '&darr;' : '&uarr;' }}</span>
-                </th>
-            </tr>
-            </thead>
+                    <th role="button" class="text-end table-fit" v-for="column in columns" :key="column.key" @click="sort(column.key)">
+                        {{ column.title }}
+                        <span v-if="sortBy === column.key">{{ sortDesc ? '&darr;' : '&uarr;' }}</span>
+                    </th>
+                </tr>
+                </thead>
 
-            <tbody>
-            <tr v-for="item in sortedItems" :key="item.kind + ':' + item.name">
-                <td>
-                    <router-link class="text-decoration-none" :to="{ name: 'metrics-preview', params: { type: item.kind, slug: item.name }}">
-                        {{ item.name }}
-                    </router-link>
+                <tbody>
+                <tr v-for="item in sortedItems" :key="item.kind + ':' + item.name">
+                    <td class="wrap-cell">
+                        <router-link class="text-decoration-none" :to="{ name: 'metrics-preview', params: { type: item.kind, slug: item.name }}">
+                            {{ item.name }}
+                        </router-link>
 
-                    <span v-if="shown === 'both' && item.kind === 'tasks'" class="badge badge-secondary badge-sm ms-1">task</span>
-                </td>
+                        <span v-if="shown === 'both' && item.kind === 'tasks'" class="badge badge-secondary badge-sm ms-1">task</span>
+                    </td>
 
-                <td class="text-end text-muted table-fit" v-for="column in columns" :key="column.key">
-                    {{ format(item, column.key) }}
-                </td>
-            </tr>
-            </tbody>
-        </table>
+                    <td class="text-end text-muted table-fit" v-for="column in columns" :key="column.key">
+                        {{ format(item, column.key) }}
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 </template>

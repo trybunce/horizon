@@ -5,6 +5,8 @@ namespace Laravel\Horizon;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Foundation\Application;
 use Illuminate\Queue\RedisQueue as BaseQueue;
+use Illuminate\Redis\Connections\PhpRedisClusterConnection;
+use Illuminate\Redis\Connections\PredisClusterConnection;
 use Illuminate\Support\Str;
 use Laravel\Horizon\Events\JobDeleted;
 use Laravel\Horizon\Events\JobPending;
@@ -31,6 +33,20 @@ class RedisQueue extends BaseQueue
      * @var array|null
      */
     protected $lastPushedArguments;
+
+    /**
+     * Indicates if jobs are being popped without blocking while the queues are scanned.
+     *
+     * @var bool
+     */
+    protected $scanning = false;
+
+    /**
+     * The Redis keys of the queues checked by the last scan.
+     *
+     * @var array<int, string>
+     */
+    protected $scannedQueues = [];
 
     /**
      * Get the number of queue jobs that are ready to process.
@@ -172,7 +188,9 @@ class RedisQueue extends BaseQueue
                 $this->lastPushed = $job;
                 $this->lastPushedArguments = JobArguments::for($job);
 
-                return $this->pushRaw($payload, $queue);
+                return $this->shouldPushToFront($job)
+                    ? $this->pushRawOnFront($payload, $queue)
+                    : $this->pushRaw($payload, $queue);
             }
         );
     }
@@ -201,6 +219,47 @@ class RedisQueue extends BaseQueue
         $this->event($this->getQueue($queue), new JobPushed($payload->value));
 
         return $payload->id();
+    }
+
+    /**
+     * Push a raw payload onto the front of the queue.
+     *
+     * @param  string  $payload
+     * @param  string|null  $queue
+     * @return mixed
+     */
+    public function pushRawOnFront($payload, $queue = null)
+    {
+        $payload = (new JobPayload($payload))->prepare($this->lastPushed);
+
+        $arguments = $this->lastPushedArguments;
+
+        $this->lastPushedArguments = null;
+
+        $this->event($this->getQueue($queue), new JobPending($payload->value, null, $arguments));
+
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        $this->getConnection()->eval(
+            LuaScripts::pushToFront(), 2, $key, $key.':notify', $payload->value
+        );
+
+        $this->event($this->getQueue($queue), new JobPushed($payload->value));
+
+        return $payload->id();
+    }
+
+    /**
+     * Determine if the given job should be pushed onto the front of the queue.
+     *
+     * @param  object|string  $job
+     * @return bool
+     */
+    protected function shouldPushToFront($job)
+    {
+        return is_object($job) && ($job->pushToFront ?? false) === true;
     }
 
     /**
@@ -321,6 +380,107 @@ class RedisQueue extends BaseQueue
                 $this->event($this->getQueue($queue), new JobReserved($result->getReservedJob()));
             }
         });
+    }
+
+    /**
+     * Retrieve the next job from the queue.
+     *
+     * @param  string  $queue
+     * @param  bool  $block
+     * @return array
+     */
+    #[\Override]
+    protected function retrieveNextJob($queue, $block = true)
+    {
+        if ($this->scanning) {
+            $this->scannedQueues[] = $queue;
+        }
+
+        return parent::retrieveNextJob($queue, $block && ! $this->scanning);
+    }
+
+    /**
+     * Determine if popping a job may block while waiting for one to be pushed.
+     *
+     * @return bool
+     */
+    public function blocksWhileWaiting()
+    {
+        return $this->blockFor > 0;
+    }
+
+    /**
+     * Run the given callback, popping jobs without blocking and noting each queue that is checked.
+     *
+     * @param  callable  $callback
+     * @return mixed
+     */
+    public function scanWithoutBlocking(callable $callback)
+    {
+        $this->scanning = true;
+        $this->scannedQueues = [];
+
+        try {
+            return $callback();
+        } finally {
+            $this->scanning = false;
+        }
+    }
+
+    /**
+     * Block until a job is pushed onto any of the queues checked by the last scan.
+     *
+     * @return bool
+     */
+    public function waitForScannedQueues()
+    {
+        if (empty($this->scannedQueues)) {
+            return false;
+        }
+
+        // Redis Cluster rejects a single BLPOP across keys in different hash slots...
+        if ($this->usesRedisCluster()) {
+            return $this->pollScannedQueues();
+        }
+
+        return (bool) $this->getConnection()->blpop(
+            array_map(fn ($queue) => $queue.':notify', $this->scannedQueues), $this->blockFor
+        );
+    }
+
+    /**
+     * Check the scanned queues every 100 milliseconds until one has a job or the block time ends.
+     *
+     * @return bool
+     */
+    protected function pollScannedQueues()
+    {
+        $deadline = microtime(true) + $this->blockFor;
+
+        do {
+            foreach ($this->scannedQueues as $queue) {
+                if ($this->getConnection()->llen($queue) > 0) {
+                    return true;
+                }
+            }
+
+            usleep(100 * 1000);
+        } while (microtime(true) < $deadline);
+
+        return false;
+    }
+
+    /**
+     * Determine if the queue uses a Redis Cluster connection.
+     *
+     * @return bool
+     */
+    protected function usesRedisCluster()
+    {
+        $connection = $this->getConnection();
+
+        return $connection instanceof PhpRedisClusterConnection
+            || $connection instanceof PredisClusterConnection;
     }
 
     /**

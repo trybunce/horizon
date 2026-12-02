@@ -3,6 +3,9 @@
 namespace Laravel\Horizon\Console;
 
 use Illuminate\Queue\Console\WorkCommand as BaseWorkCommand;
+use Laravel\Horizon\QueueCommandString;
+use Laravel\Horizon\WeightedQueueOrder;
+use Laravel\Horizon\Worker;
 
 class WorkCommand extends BaseWorkCommand
 {
@@ -30,7 +33,8 @@ class WorkCommand extends BaseWorkCommand
                             {--supervisor= : The name of the supervisor the worker belongs to}
                             {--timeout=60 : The number of seconds a child process can run}
                             {--tries=0 : Number of times to attempt a job before logging it failed}
-                            {--json : Output the queue worker information as JSON}';
+                            {--json : Output the queue worker information as JSON}
+                            {--weights= : The weight of each queue, such as "high:3,default:1"}';
 
     /**
      * Indicates whether the command should be shown in the Artisan command list.
@@ -48,6 +52,13 @@ class WorkCommand extends BaseWorkCommand
     {
         if (config('horizon.fast_termination')) {
             ignore_user_abort(true);
+        }
+
+        if ($this->worker instanceof Worker) {
+            $this->worker->setQueueWeights(
+                QueueCommandString::parseWeights($this->option('weights')),
+                $this->laravel->make(WeightedQueueOrder::class)
+            );
         }
 
         parent::handle();
