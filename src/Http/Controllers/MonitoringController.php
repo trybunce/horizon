@@ -90,6 +90,8 @@ class MonitoringController extends Controller
             ->map(function ($job) {
                 $job->payload = $this->decodePayload($job->payload);
 
+                $job->arguments = json_decode($job->arguments ?? '');
+
                 return $job;
             })
             ->values();

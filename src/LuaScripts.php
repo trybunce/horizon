@@ -171,6 +171,87 @@ LUA;
     }
 
     /**
+     * Register the tasks a scheduler considers on a tick.
+     *
+     * KEYS[1] - The name of the tasks hash
+     * KEYS[2] - The name of the sorted set of the times the tasks were last seen
+     * KEYS[3] - The name of the hash of the time each task was checked for missed runs until
+     * ARGV[1] - The current timestamp
+     * ARGV[2] - The time a newly seen task is checked for missed runs until
+     * ARGV[3...] - The ID and JSON definition of each task
+     *
+     * @return string
+     */
+    public static function registerScheduledTasks()
+    {
+        return <<<'LUA'
+            for i = 3, #ARGV, 2 do
+                redis.call('hset', KEYS[1], ARGV[i], ARGV[i + 1])
+                redis.call('zadd', KEYS[2], ARGV[1], ARGV[i])
+                redis.call('hsetnx', KEYS[3], ARGV[i], ARGV[2])
+            end
+LUA;
+    }
+
+    /**
+     * Merge a report into the mark a scheduled task has for a minute.
+     *
+     * Several schedulers may report the same minute, so the most telling report wins: a run
+     * beats a skip and a failure beats a success. A run replaces a skip, while the reports of
+     * a run add up. The count adds up the runs of the minute and the longest duration is kept.
+     * Only the given number of newest minutes are kept.
+     *
+     * KEYS[1] - The name of the hash of the task's marks
+     * ARGV[1] - The timestamp of the minute
+     * ARGV[2] - The JSON report
+     * ARGV[3] - The number of runs to add to the count
+     * ARGV[4] - The number of minutes to keep
+     *
+     * @return string
+     */
+    public static function recordScheduleMark()
+    {
+        return <<<'LUA'
+            local ranks = {missed = 0, skipped = 1, paused = 2, running = 3, no_end = 4, ran = 5, failed = 6}
+
+            local current = redis.call('hget', KEYS[1], ARGV[1])
+            local mark = current and cjson.decode(current) or {}
+            local report = cjson.decode(ARGV[2])
+
+            if (ranks[report.status] or 0) >= (ranks[mark.status] or -1) then
+                if (ranks[mark.status] or -1) < ranks.running then
+                    mark = {count = mark.count, duration = mark.duration}
+                end
+
+                for key, value in pairs(report) do
+                    if key ~= 'duration' then
+                        mark[key] = value
+                    end
+                end
+            end
+
+            if report.duration and (not mark.duration or report.duration > mark.duration) then
+                mark.duration = report.duration
+            end
+
+            mark.count = (tonumber(mark.count) or 0) + tonumber(ARGV[3])
+
+            redis.call('hset', KEYS[1], ARGV[1], cjson.encode(mark))
+
+            local minutes = redis.call('hkeys', KEYS[1])
+            local keep = tonumber(ARGV[4])
+
+            if #minutes > keep then
+                table.sort(minutes, function (a, b) return tonumber(a) < tonumber(b) end)
+
+                for i = 1, #minutes - keep do
+                    redis.call('hdel', KEYS[1], minutes[i])
+                end
+            end
+LUA;
+    }
+
+    /**
      * Get the Lua script for purging recent and pending jobs off of the queue.
      *
      * KEYS[1] - The name of the recent jobs sorted set

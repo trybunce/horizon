@@ -55,6 +55,10 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Install laravel/mcp
+        if: matrix.laravel >= 12
+        run: composer require --dev "laravel/mcp:^1.3" --no-interaction --no-update
+
       - name: Install dependencies
         run: |
           composer update --prefer-dist --no-interaction --no-progress --with="illuminate/contracts:^${{ matrix.laravel }}"
@@ -87,6 +91,9 @@ jobs:
           ini-values: error_reporting=E_ALL
           tools: composer:v2
           coverage: none
+
+      - name: Install laravel/mcp
+        run: composer require --dev "laravel/mcp:^1.3" --no-interaction --no-update
 
       - name: Install dependencies
         run: composer update --prefer-dist --no-interaction --no-progress --with="illuminate/contracts:^13"

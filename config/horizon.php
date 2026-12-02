@@ -213,6 +213,52 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Automatic Tags
+    |--------------------------------------------------------------------------
+    |
+    | Horizon automatically tags jobs with the Eloquent models attached to
+    | them. You may disable this to keep only the tags your jobs declare
+    | explicitly in their "tags" methods, saving reflection on dispatch.
+    |
+    */
+
+    'auto_tags' => env('HORIZON_AUTO_TAGS', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Job Arguments
+    |--------------------------------------------------------------------------
+    |
+    | Horizon stores a short summary of each job's arguments when the job is
+    | dispatched so they may be shown and searched in the dashboard. Only
+    | public properties of objects nested inside a job are ever captured.
+    | Any argument whose name contains a "hidden" value, ignoring case and
+    | separators, is masked at any depth. This list replaces the default.
+    | The limits keep the stored summary small. Use zero for no limit.
+    |
+    */
+
+    'job_arguments' => [
+        'enabled' => env('HORIZON_JOB_ARGUMENTS', true),
+
+        'hidden' => [
+            'password', 'secret', 'token', 'api_key', 'apikey', 'authorization',
+            'credit_card', 'card_number', 'cvv', 'private_key', 'pass', 'pwd',
+            'credential', 'bearer', 'cookie', 'session', 'auth', 'access_key', 'signing_key',
+        ],
+
+        'ignored' => [
+            // 'logger',
+        ],
+
+        'max_depth' => 4,
+        'max_items' => 25,
+        'max_string' => 200,
+        'max_length' => 4096,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Metrics
     |--------------------------------------------------------------------------
     |
@@ -230,6 +276,7 @@ return [
         'trim_snapshots' => [
             'job' => 24,
             'queue' => 24,
+            'task' => 24,
         ],
         'ema_alpha' => 0.05,
         'snapshot_lock' => 300,
@@ -384,6 +431,58 @@ return [
             'stranded_lock' => ['enabled' => true, 'threshold' => 300],
             'limiter_drop' => ['enabled' => true, 'threshold' => 10, 'window' => 3600, 'circuit_open' => 0, 'groups' => []],
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Scheduled Tasks
+    |--------------------------------------------------------------------------
+    |
+    | Horizon records each run of your scheduled tasks for the Schedule screen.
+    | "Run now" queues a job on the connection and queue below, which starts
+    | the task in the background. Empty values use the application default.
+    |
+    */
+
+    'schedule' => [
+        'enabled' => env('HORIZON_SCHEDULE', true),
+        'connection' => env('HORIZON_SCHEDULE_CONNECTION'),
+        'queue' => env('HORIZON_SCHEDULE_QUEUE'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | MCP Server
+    |--------------------------------------------------------------------------
+    |
+    | When the laravel/mcp package is installed, Horizon registers a read-only
+    | MCP server that AI agents start with "php artisan mcp:start horizon".
+    | Its tools report on queues, workers, jobs, metrics, trends and batches.
+    |
+    | Job payloads are never returned, only the masked job arguments and a
+    | few limits such as tries and timeout. Exceptions are cut to the given
+    | number of characters unless the agent asks for the full stack trace.
+    |
+    | The web server serves the same tools over HTTP. The path defaults to
+    | "mcp" below the Horizon path and the domain to Horizon's domain. The
+    | middleware run first, e.g. ['auth:sanctum'], then the viewHorizon gate
+    | refuses anyone it does not allow (403). In the "local" environment the
+    | gate admits everyone, so the web server is not registered while APP_ENV
+    | is "local" unless "allow_local" is true. Never allow it on a machine
+    | that others can reach.
+    |
+    */
+
+    'mcp' => [
+        'enabled' => env('HORIZON_MCP_ENABLED', true),
+        'web' => [
+            'enabled' => env('HORIZON_MCP_WEB_ENABLED', false),
+            'path' => env('HORIZON_MCP_PATH'),
+            'domain' => env('HORIZON_MCP_DOMAIN'),
+            'middleware' => [],
+            'allow_local' => env('HORIZON_MCP_WEB_ALLOW_LOCAL', false),
+        ],
+        'exception_length' => 4000,
     ],
 
     /*

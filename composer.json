@@ -34,6 +34,7 @@
     },
     "suggest": {
         "ext-redis": "Required to use the Redis PHP driver.",
+        "laravel/mcp": "Required to use the Horizon MCP server (^1.3).",
         "predis/predis": "Required when not using the Redis PHP driver (^1.1|^2.0|^3.0)."
     },
     "autoload": {

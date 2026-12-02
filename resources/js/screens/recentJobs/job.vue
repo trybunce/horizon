@@ -77,6 +77,20 @@
             </div>
         </div>
 
+        <div class="card overflow-hidden mt-4" v-if="ready && job.arguments && Object.keys(job.arguments).length">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <h2 class="h6 m-0">Arguments</h2>
+
+                <a data-bs-toggle="collapse" href="#collapseArguments" role="button">
+                    Collapse
+                </a>
+            </div>
+
+            <div class="card-body code-bg text-white collapse show" id="collapseArguments">
+                <vue-json-pretty :data="job.arguments"></vue-json-pretty>
+            </div>
+        </div>
+
         <previous-attempts v-if="ready" :attempts="job.previous_attempts"></previous-attempts>
 
         <div class="card overflow-hidden mt-4" v-if="ready">

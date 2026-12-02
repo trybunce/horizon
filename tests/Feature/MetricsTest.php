@@ -241,6 +241,7 @@ class MetricsTest extends IntegrationTest
         $connection = Mockery::mock();
         $connection->shouldReceive('smembers')->with('measured_jobs')->andReturn(['job:Foo']);
         $connection->shouldReceive('smembers')->with('measured_queues')->andReturn([]);
+        $connection->shouldReceive('smembers')->with('measured_tasks')->andReturn([]);
         $connection->shouldReceive('eval')->andReturn(null);
         $connection->shouldReceive('zadd');
         $connection->shouldReceive('zremrangebyrank');

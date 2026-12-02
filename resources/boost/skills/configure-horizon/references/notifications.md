@@ -18,4 +18,8 @@ Configure notifications in the `boot()` method of `App\Providers\HorizonServiceP
 
 ### Failed job alerts are separate from Horizon's documented notification routing
 
-Horizon's 12.x documentation covers built-in long-wait notifications. Do not assume the docs provide a `JobFailed` listener example in `HorizonServiceProvider`. If a user needs failed job alerts, treat that as custom queue event handling and consult the queue documentation instead of Horizon's notification-routing API.
+Horizon's 12.x documentation covers built-in long-wait notifications. Do not assume the docs provide a `JobFailed` listener example in `HorizonServiceProvider`. If a user needs failed job alerts, treat that as custom queue event handling and consult the queue documentation instead of Horizon's notification-routing API. In this Horizon build, the `failure_rate` alert check covers failures per queue or job class; see the horizon-alerts skill.
+
+### Horizon alerts take over long wait notifications
+
+When alerts are enabled with the `queue_wait` check, that check reads `waits` as its threshold for each pool and Horizon stops sending its own `LongWaitDetected` notification for the pools it covers. The `LongWaitDetected` event is still dispatched. Use the horizon-alerts skill for alert checks, channels and routing.

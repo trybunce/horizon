@@ -43,6 +43,14 @@
             charts() {
                 const values = attribute => this.snapshots.map(snapshot => snapshot[attribute] ?? null);
 
+                if (this.$route.params.type === 'tasks') {
+                    return [
+                        { title: 'Throughput', label: 'Runs', data: values('throughput'), seconds: false },
+                        { title: 'Runtime', label: 'Runtime', data: values('runtime'), seconds: true },
+                        { title: 'Failed', label: 'Failed', data: values('failed'), seconds: false },
+                    ];
+                }
+
                 return [
                     { title: 'Throughput', label: 'Jobs', data: values('throughput'), seconds: false },
                     { title: 'Runtime', label: 'Runtime', data: values('runtime'), seconds: true },
@@ -64,7 +72,11 @@
             loadMetric() {
                 this.ready = false;
 
-                this.$http.get(Horizon.basePath + '/api/metrics/' + this.$route.params.type + '/' + encodeURIComponent(this.$route.params.slug))
+                const url = this.$route.params.type === 'tasks'
+                    ? '/api/metrics/task?name=' + encodeURIComponent(this.$route.params.slug)
+                    : '/api/metrics/' + this.$route.params.type + '/' + encodeURIComponent(this.$route.params.slug);
+
+                this.$http.get(Horizon.basePath + url)
                     .then(response => {
                         this.snapshots = response.data;
 

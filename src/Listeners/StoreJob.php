@@ -34,7 +34,7 @@ class StoreJob
     public function handle(JobPending $event)
     {
         $this->jobs->pushed(
-            $event->connectionName, $event->queue, $event->payload
+            $event->connectionName, $event->queue, $event->payload, $event->arguments
         );
 
         if ($event->delay > 0 && method_exists($this->jobs, 'delayed')) {

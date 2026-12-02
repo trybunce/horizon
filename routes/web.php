@@ -42,6 +42,10 @@ Route::prefix('api')->group(function () {
     Route::get('/metrics/queues', 'QueueMetricsController@index')->name('horizon.queues-metrics.index');
     Route::get('/metrics/queues/{id}', 'QueueMetricsController@show')->name('horizon.queues-metrics.show');
 
+    // Task Metric Routes...
+    Route::get('/metrics/tasks', 'TaskMetricsController@index')->name('horizon.tasks-metrics.index');
+    Route::get('/metrics/task', 'TaskMetricsController@snapshots')->name('horizon.tasks-metrics.show');
+
     // Trend Routes...
     Route::get('/trends', 'TrendsController@index')->name('horizon.trends.index');
 
@@ -61,6 +65,12 @@ Route::prefix('api')->group(function () {
     Route::post('/alerts/test', 'AlertsController@test')->name('horizon.alerts.test');
     Route::post('/alerts/quiet', 'AlertsController@suppress')->name('horizon.alerts.quiet.store');
     Route::delete('/alerts/quiet', 'AlertsController@endQuietWindow')->name('horizon.alerts.quiet.destroy');
+
+    // Schedule Routes...
+    Route::get('/schedule', 'ScheduleController@index')->name('horizon.schedule.index');
+    Route::post('/schedule/{id}/run', 'ScheduleController@run')->name('horizon.schedule.run');
+    Route::post('/schedule/{id}/pause', 'ScheduleController@pause')->name('horizon.schedule.pause');
+    Route::delete('/schedule/{id}/pause', 'ScheduleController@resume')->name('horizon.schedule.resume');
 
     // Batches Routes...
     Route::get('/batches', 'BatchesController@index')->name('horizon.jobs-batches.index');

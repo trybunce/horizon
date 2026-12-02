@@ -67,6 +67,8 @@ class BatchesController extends Controller
                 ->getJobs($batch->failedJobIds)
                 ->each(function ($job) {
                     $job->payload = json_encode($this->decodePayload($job->payload));
+
+                    $job->arguments = json_decode($job->arguments ?? '');
                 });
         }
 

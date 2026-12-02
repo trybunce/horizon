@@ -1,0 +1,39 @@
+# Job Lifecycle Logging
+
+## Where to Find It
+
+The lifecycle log and the previous attempt failures are specific to this Horizon build. They are configured by the `log_channel` and `attempt_exceptions` options of `config/horizon.php`.
+
+## What to Watch For
+
+### Set `log_channel` to log every transition of every job
+
+```php
+// config/logging.php
+'channels' => [
+    'horizon' => [
+        'driver' => 'daily',
+        'path' => storage_path('logs/horizon.log'),
+        'level' => env('HORIZON_LOG_LEVEL', 'info'),
+    ],
+],
+```
+
+Then set `HORIZON_LOG_CHANNEL=horizon`. Leave it empty to turn the logging off. A channel that is not defined in `config/logging.php` falls back to the default channel.
+
+### Each event has a fixed level, so the channel's level sets the volume
+
+- `debug`: `job.pending`, `job.reserved`, `job.completed`
+- `info`: `job.released` (most reasons), `job.retried`, `job.migrated`, `job.interrupted`, `job.debounced`
+- `warning`: `job.released` after an exception, `job.timed_out`, `job.reservation_expired`, `job.retry_until_before_available`, `job.rate_limited_dropped`, `job.throttled_exception_deleted`, `job.overlap_dropped`, `queue.failed_over`
+- `error`: `job.failed`
+
+A channel at `info` logs everything but the happy path; at `warning` it logs only trouble. Every entry carries `event`, `job_id`, `job`, `connection` and `queue`, and releases carry a `reason` such as `exception`, `rate_limited` or `without_overlapping`.
+
+### `job.reservation_expired` means a job may run twice
+
+It is logged when a job was still reserved when the connection's `retry_after` passed and Redis put it back on the queue. The usual cause is a job or supervisor `timeout` that is not below `retry_after`.
+
+### `attempt_exceptions` keeps the failures of attempts that will be retried
+
+When an attempt throws and the job will be retried, Horizon keeps its exception with the job and shows it on the job's page. The default keeps the last failure per job; use 0 to keep none.

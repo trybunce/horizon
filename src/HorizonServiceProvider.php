@@ -8,6 +8,8 @@ use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Horizon\Connectors\RedisConnector;
+use Laravel\Horizon\Mcp\HorizonServer;
+use Laravel\Mcp\Server\Registrar;
 use Laravel\Sentinel\Http\Middleware\SentinelMiddleware;
 
 class HorizonServiceProvider extends ServiceProvider
@@ -29,6 +31,7 @@ class HorizonServiceProvider extends ServiceProvider
         $this->normalizeConfig();
         $this->registerEvents();
         $this->registerRoutes();
+        $this->registerMcpServer();
         $this->registerResources();
         $this->offerPublishing();
         $this->registerCommands();
@@ -74,6 +77,7 @@ class HorizonServiceProvider extends ServiceProvider
         }
 
         $this->registerPrometheusRoute();
+        $this->registerMcpRoute();
 
         Route::group([
             'domain' => config('horizon.domain', null),
@@ -112,6 +116,67 @@ class HorizonServiceProvider extends ServiceProvider
             Route::get('/'.trim($path, '/'), [Http\Controllers\PrometheusController::class, 'index'])
                 ->name('horizon.prometheus');
         });
+    }
+
+    /**
+     * Register the route of the MCP web server, if it is enabled.
+     *
+     * The route is registered before the dashboard's catch-all route and outside its middleware
+     * group, as agents send no session or CSRF token. Sentinel runs first, as it does for the
+     * dashboard, then the configured middleware authenticate the agent and the viewHorizon
+     * gate decides if it may read Horizon's data. The gate admits everyone in the "local"
+     * environment, so the route is only registered there when explicitly allowed.
+     *
+     * @return void
+     */
+    protected function registerMcpRoute()
+    {
+        if (! $this->mcpServerEnabled() || ! config('horizon.mcp.web.enabled', false)) {
+            return;
+        }
+
+        if ($this->app->environment('local') && ! config('horizon.mcp.web.allow_local', false)) {
+            return;
+        }
+
+        Route::group([
+            'domain' => config('horizon.mcp.web.domain') ?: config('horizon.domain'),
+            'middleware' => [
+                SentinelMiddleware::class.':horizon',
+                ...(array) config('horizon.mcp.web.middleware', []),
+                Http\Middleware\Authenticate::class,
+            ],
+        ], function () {
+            $path = config('horizon.mcp.web.path') ?: trim((string) config('horizon.path'), '/').'/mcp';
+
+            $this->app->make(Registrar::class)
+                ->web('/'.trim($path, '/'), HorizonServer::class)
+                ->name('horizon.mcp');
+        });
+    }
+
+    /**
+     * Register the read-only MCP server, if the laravel/mcp package is installed and it is enabled.
+     *
+     * @return void
+     */
+    protected function registerMcpServer()
+    {
+        if (! $this->mcpServerEnabled()) {
+            return;
+        }
+
+        $this->app->make(Registrar::class)->local('horizon', HorizonServer::class);
+    }
+
+    /**
+     * Determine if the MCP server should be registered.
+     *
+     * @return bool
+     */
+    protected function mcpServerEnabled()
+    {
+        return class_exists(Registrar::class) && config('horizon.mcp.enabled', true);
     }
 
     /**
@@ -173,6 +238,7 @@ class HorizonServiceProvider extends ServiceProvider
                 Console\PublishCommand::class,
                 Console\PurgeCommand::class,
                 Console\ReleaseStrandedLocksCommand::class,
+                Console\RunScheduledTaskCommand::class,
                 Console\SupervisorCommand::class,
                 Console\SupervisorStatusCommand::class,
                 Console\TerminateCommand::class,

@@ -37,6 +37,7 @@ class RedisMetricsRepositoryTest extends UnitTest
             $this->connectionForClearingMetrics([
                 'horizon:queue:*',
                 'horizon:job:*',
+                'horizon:task:*',
                 'horizon:snapshot:*',
             ])
         );
@@ -52,6 +53,7 @@ class RedisMetricsRepositoryTest extends UnitTest
             $this->connectionForClearingMetrics([
                 'queue:*',
                 'job:*',
+                'task:*',
                 'snapshot:*',
             ]),
             true
@@ -70,11 +72,11 @@ class RedisMetricsRepositoryTest extends UnitTest
 
         $connection = Mockery::mock(PhpRedisConnection::class);
 
-        foreach (['last_snapshot_at', 'measured_jobs', 'measured_queues', 'metrics:snapshot'] as $key) {
+        foreach (['last_snapshot_at', 'measured_jobs', 'measured_queues', 'measured_tasks', 'metrics:snapshot'] as $key) {
             $connection->shouldReceive('del')->once()->with($key);
         }
 
-        foreach (['queue:*', 'job:*', 'snapshot:*'] as $pattern) {
+        foreach (['queue:*', 'job:*', 'task:*', 'snapshot:*'] as $pattern) {
             $connection->shouldReceive('scan')
                 ->once()
                 ->with(null, ['match' => 'horizon:'.$pattern])
@@ -118,7 +120,7 @@ class RedisMetricsRepositoryTest extends UnitTest
     {
         $connection = Mockery::mock();
 
-        foreach (['last_snapshot_at', 'measured_jobs', 'measured_queues', 'metrics:snapshot'] as $key) {
+        foreach (['last_snapshot_at', 'measured_jobs', 'measured_queues', 'measured_tasks', 'metrics:snapshot'] as $key) {
             $connection->shouldReceive('del')->once()->with($key);
         }
 

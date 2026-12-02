@@ -122,8 +122,44 @@ class MetricsControllerTest extends ControllerTest
         $this->assertSame(4, $response->json('0.wait'));
     }
 
+    public function test_overview_of_scheduled_tasks_lists_each_task_and_combines_their_snapshots()
+    {
+        $this->snapshots('task:php artisan inspire', [
+            ['throughput' => 2, 'runtime' => 1500, 'failed' => 1, 'time' => 1700000000],
+        ]);
+
+        $this->snapshots('task:prune', [
+            ['throughput' => 1, 'runtime' => 3000, 'failed' => 0, 'time' => 1700000002],
+        ]);
+
+        $response = $this->actingAs(new Fakes\User)->get('/horizon/api/metrics/tasks');
+
+        $response->assertExactJson([
+            'items' => [
+                ['name' => 'php artisan inspire', 'throughput' => 2, 'runtime' => 1.5, 'wait' => null, 'failed' => 1, 'timed_out' => 0],
+                ['name' => 'prune', 'throughput' => 1, 'runtime' => 3, 'wait' => null, 'failed' => 0, 'timed_out' => 0],
+            ],
+            'snapshots' => [
+                ['time' => 1700000000, 'throughput' => 3, 'runtime' => 2, 'failed' => 1, 'timed_out' => 0],
+            ],
+        ]);
+    }
+
+    public function test_task_snapshots_are_found_by_the_task_name()
+    {
+        $this->snapshots('task:php artisan inspire --quiet', [
+            ['throughput' => 2, 'runtime' => 1500, 'failed' => 1, 'time' => 1700000000],
+        ]);
+
+        $response = $this->actingAs(new Fakes\User)->get('/horizon/api/metrics/task?name='.urlencode('php artisan inspire --quiet'));
+
+        $this->assertSame([1.5], $response->json('*.runtime'));
+        $this->assertSame([2], $response->json('*.throughput'));
+        $this->assertSame([1], $response->json('*.failed'));
+    }
+
     /**
-     * Store the given snapshots for a measured job or queue.
+     * Store the given snapshots for a measured job, queue or task.
      *
      * @param  string  $key
      * @param  array  $snapshots
@@ -133,7 +169,11 @@ class MetricsControllerTest extends ControllerTest
     {
         $connection = Redis::connection('horizon');
 
-        $connection->sadd(str_starts_with($key, 'job:') ? 'measured_jobs' : 'measured_queues', $key);
+        $connection->sadd(match (strstr($key, ':', true)) {
+            'job' => 'measured_jobs',
+            'task' => 'measured_tasks',
+            default => 'measured_queues',
+        }, $key);
 
         foreach ($snapshots as $snapshot) {
             $connection->zadd('snapshot:'.$key, $snapshot['time'], json_encode($snapshot));
