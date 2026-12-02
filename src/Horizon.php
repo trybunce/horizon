@@ -252,6 +252,7 @@ class Horizon
         return [
             'path' => config('horizon.path'),
             'proxy_path' => config('horizon.proxy_path', ''),
+            'insights' => (bool) config('horizon.insights.enabled', false),
         ];
     }
 

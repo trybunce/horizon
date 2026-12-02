@@ -7,10 +7,16 @@ class LuaScripts
     /**
      * Update the metrics for a job.
      *
+     * The memory and CPU figures are optional: the peak is the maximum of the window, the
+     * heap growth is summed over the window and the CPU time is a moving average.
+     *
      * KEYS[1] - The name of the key being updated
      * KEYS[2] - The name of the key of the metrics group
      * ARGV[1] - The runtime in milliseconds of the current job
-     * ARGV[2] - The weight of the current job in the moving average runtime
+     * ARGV[2] - The weight of the current job in the moving averages
+     * ARGV[3] - The peak memory in bytes of the worker while running the job (optional)
+     * ARGV[4] - The bytes the worker's memory grew by while running the job (optional)
+     * ARGV[5] - The CPU time in milliseconds of the current job (optional)
      *
      * @return string
      */
@@ -21,7 +27,7 @@ class LuaScripts
 
             redis.call('sadd', KEYS[2], KEYS[1])
 
-            local hash = redis.call('hmget', KEYS[1], 'throughput', 'runtime')
+            local hash = redis.call('hmget', KEYS[1], 'throughput', 'runtime', 'peak_memory', 'cpu')
 
             local throughput = hash[1] + 1
             local runtime = tonumber(ARGV[1])
@@ -31,6 +37,22 @@ class LuaScripts
             end
 
             redis.call('hmset', KEYS[1], 'throughput', throughput, 'runtime', runtime)
+
+            if ARGV[3] then
+                local peak = tonumber(ARGV[3])
+                local cpu = tonumber(ARGV[5])
+
+                if hash[3] and tonumber(hash[3]) > peak then
+                    peak = tonumber(hash[3])
+                end
+
+                if hash[4] then
+                    cpu = (tonumber(ARGV[2]) * cpu) + ((1 - tonumber(ARGV[2])) * tonumber(hash[4]))
+                end
+
+                redis.call('hmset', KEYS[1], 'peak_memory', peak, 'cpu', cpu)
+                redis.call('hincrby', KEYS[1], 'heap_growth', ARGV[4])
+            end
 LUA;
     }
 
@@ -88,8 +110,9 @@ LUA;
     /**
      * Close the current metrics window of a job or queue.
      *
-     * The window counters are added to the running totals and start over, all at once, so a
-     * reader of total plus open window never counts a job twice. The moving averages carry on.
+     * The window counters and heap growth are added to the running totals and start over, all at
+     * once, so a reader of total plus open window never counts a job twice. The peak memory
+     * starts over too, while the moving averages carry on.
      *
      * KEYS[1] - The name of the metrics key
      *
@@ -98,8 +121,8 @@ LUA;
     public static function snapshotMetrics()
     {
         return <<<'LUA'
-            local values = redis.call('hmget', KEYS[1], 'throughput', 'runtime', 'wait', 'failed', 'timed_out', 'released')
-            local totals = {[1] = 'total_processed', [4] = 'total_failed', [5] = 'total_timed_out', [6] = 'total_released'}
+            local values = redis.call('hmget', KEYS[1], 'throughput', 'runtime', 'wait', 'failed', 'timed_out', 'released', 'peak_memory', 'heap_growth', 'cpu')
+            local totals = {[1] = 'total_processed', [4] = 'total_failed', [5] = 'total_timed_out', [6] = 'total_released', [8] = 'total_heap_growth'}
 
             for index, total in pairs(totals) do
                 if values[index] then
@@ -107,9 +130,43 @@ LUA;
                 end
             end
 
-            redis.call('hdel', KEYS[1], 'throughput', 'failed', 'timed_out', 'released')
+            redis.call('hdel', KEYS[1], 'throughput', 'failed', 'timed_out', 'released', 'peak_memory', 'heap_growth')
 
             return values
+LUA;
+    }
+
+    /**
+     * Update the fields of an insights bucket and keep it for the retention period.
+     *
+     * Each update is three arguments: the operation ("add", "max" or "set"), the field and the value.
+     *
+     * KEYS[1] - The name of the bucket hash
+     * ARGV[1] - The number of seconds to keep the bucket
+     * ARGV[2...] - The updates
+     *
+     * @return string
+     */
+    public static function updateInsights()
+    {
+        return <<<'LUA'
+            for i = 2, #ARGV, 3 do
+                local operation, field, value = ARGV[i], ARGV[i + 1], ARGV[i + 2]
+
+                if operation == 'max' then
+                    local current = redis.call('hget', KEYS[1], field)
+
+                    if not current or tonumber(value) > tonumber(current) then
+                        redis.call('hset', KEYS[1], field, value)
+                    end
+                elseif operation == 'set' then
+                    redis.call('hset', KEYS[1], field, value)
+                else
+                    redis.call('hincrbyfloat', KEYS[1], field, value)
+                end
+            end
+
+            redis.call('expire', KEYS[1], ARGV[1])
 LUA;
     }
 

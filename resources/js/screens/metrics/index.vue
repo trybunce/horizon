@@ -1,8 +1,10 @@
 <script type="text/ecmascript-6">
     import LineChart from '../../components/LineChart.vue';
+    import Insights from './insights.vue';
 
     export default {
         components: {
+            Insights,
             LineChart
         },
 
@@ -101,5 +103,7 @@
                 <line-chart v-if="chart.series.length" :labels="trendLabels" :series="chart.series" :seconds="chart.seconds"/>
             </div>
         </div>
+
+        <insights v-if="Horizon.insights"/>
     </div>
 </template>

@@ -231,6 +231,51 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Get the memory and CPU figures measured for a given job.
+     *
+     * @param  string  $job
+     * @return array{peak_memory: int|null, heap_growth: int|null, total_heap_growth: int, cpu: float|null}
+     */
+    public function resourcesForJob($job)
+    {
+        return $this->resourcesFor('job:'.$job);
+    }
+
+    /**
+     * Get the memory and CPU figures measured for a given queue.
+     *
+     * @param  string  $queue
+     * @return array{peak_memory: int|null, heap_growth: int|null, total_heap_growth: int, cpu: float|null}
+     */
+    public function resourcesForQueue($queue)
+    {
+        return $this->resourcesFor('queue:'.$queue);
+    }
+
+    /**
+     * Get the memory and CPU figures measured for a given key.
+     *
+     * The peak (bytes) and heap growth (bytes) are those of the open window, the total heap
+     * growth includes the closed windows and the CPU time (milliseconds) is a moving average.
+     *
+     * @param  string  $key
+     * @return array{peak_memory: int|null, heap_growth: int|null, total_heap_growth: int, cpu: float|null}
+     */
+    protected function resourcesFor($key)
+    {
+        [$peak, $growth, $total, $cpu] = array_values((array) $this->connection()->hmget($key, [
+            'peak_memory', 'heap_growth', 'total_heap_growth', 'cpu',
+        ])) + [null, null, null, null];
+
+        return [
+            'peak_memory' => is_numeric($peak) ? (int) $peak : null,
+            'heap_growth' => is_numeric($growth) ? (int) $growth : null,
+            'total_heap_growth' => (int) $total + (int) $growth,
+            'cpu' => is_numeric($cpu) ? (float) $cpu : null,
+        ];
+    }
+
+    /**
      * Get the queue that has the longest runtime.
      *
      * @return int
@@ -267,12 +312,14 @@ class RedisMetricsRepository implements MetricsRepository
      *
      * @param  string  $job
      * @param  float|null  $runtime
+     * @param  array{peak_memory: int, heap_growth: int, cpu: float}|null  $resources
      * @return void
      */
-    public function incrementJob($job, $runtime)
+    public function incrementJob($job, $runtime, $resources = null)
     {
         $this->connection()->eval(LuaScripts::updateMetrics(), 2,
-            'job:'.$job, 'measured_jobs', str_replace(',', '.', (string) $runtime), $this->emaAlpha()
+            'job:'.$job, 'measured_jobs', str_replace(',', '.', (string) $runtime), $this->emaAlpha(),
+            ...$this->resourceArguments($resources)
         );
     }
 
@@ -281,13 +328,34 @@ class RedisMetricsRepository implements MetricsRepository
      *
      * @param  string  $queue
      * @param  float|null  $runtime
+     * @param  array{peak_memory: int, heap_growth: int, cpu: float}|null  $resources
      * @return void
      */
-    public function incrementQueue($queue, $runtime)
+    public function incrementQueue($queue, $runtime, $resources = null)
     {
         $this->connection()->eval(LuaScripts::updateMetrics(), 2,
-            'queue:'.$queue, 'measured_queues', str_replace(',', '.', (string) $runtime), $this->emaAlpha()
+            'queue:'.$queue, 'measured_queues', str_replace(',', '.', (string) $runtime), $this->emaAlpha(),
+            ...$this->resourceArguments($resources)
         );
+    }
+
+    /**
+     * Get the script arguments for the memory and CPU figures of a job, if it was measured.
+     *
+     * @param  array{peak_memory: int, heap_growth: int, cpu: float}|null  $resources
+     * @return array<int, string>
+     */
+    protected function resourceArguments($resources)
+    {
+        if (! is_array($resources)) {
+            return [];
+        }
+
+        return [
+            (string) (int) $resources['peak_memory'],
+            (string) (int) $resources['heap_growth'],
+            str_replace(',', '.', (string) (float) $resources['cpu']),
+        ];
     }
 
     /**
@@ -404,6 +472,7 @@ class RedisMetricsRepository implements MetricsRepository
                 'wait' => $data['wait'],
                 'failed' => $data['failed'],
                 'timed_out' => $data['timed_out'],
+                ...$data['resources'],
                 'time' => $time,
             ])
         );
@@ -430,6 +499,7 @@ class RedisMetricsRepository implements MetricsRepository
                 'wait' => app(WaitTimeCalculator::class)->calculateFor($queue),
                 'failed' => $data['failed'],
                 'timed_out' => $data['timed_out'],
+                ...$data['resources'],
                 'time' => $time,
             ])
         );
@@ -443,6 +513,7 @@ class RedisMetricsRepository implements MetricsRepository
      * Get the base snapshot data for a given key and start a new window.
      *
      * The counters are added to the running totals and start over, while the moving averages carry on.
+     * The memory and CPU figures are only part of the snapshot once the key has been measured.
      *
      * @param  string  $key
      * @return array
@@ -459,6 +530,11 @@ class RedisMetricsRepository implements MetricsRepository
             'wait' => is_numeric($snapshot[2] ?? null) ? (float) $snapshot[2] : null,
             'failed' => (int) ($snapshot[3] ?? 0),
             'timed_out' => (int) ($snapshot[4] ?? 0),
+            'resources' => is_numeric($snapshot[8] ?? null) ? [
+                'peak_memory' => is_numeric($snapshot[6] ?? null) ? (int) $snapshot[6] : null,
+                'heap_growth' => is_numeric($snapshot[7] ?? null) ? (int) $snapshot[7] : null,
+                'cpu' => (float) $snapshot[8],
+            ] : [],
         ];
     }
 

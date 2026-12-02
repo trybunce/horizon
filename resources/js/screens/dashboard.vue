@@ -110,6 +110,16 @@
 
 
             /**
+             *  Format the memory of a supervisor or master and its limit, both in bytes.
+             */
+            formatMemory(memory, limit) {
+                if (memory === null || memory === undefined) return '-';
+
+                return limit ? `${this.formatBytes(memory)} / ${this.formatBytes(limit)}` : this.formatBytes(memory);
+            },
+
+
+            /**
              *  Format the Supervisor display name.
              */
             superVisorDisplayName(supervisor, worker) {
@@ -297,7 +307,10 @@
 
         <div class="card overflow-hidden mt-4" v-for="worker in workers" :key="worker.name">
             <div class="card-header d-flex align-items-center justify-content-between">
-                <h2 class="h6 m-0">{{ worker.name }}</h2>
+                <h2 class="h6 m-0">
+                    {{ worker.name }}
+                    <small class="text-muted fw-normal ms-2" v-if="worker.memory" title="Memory of the master supervisor">{{ formatMemory(worker.memory, worker.memory_limit) }}</small>
+                </h2>
 
                 <svg v-if="worker.status == 'running'" xmlns="http://www.w3.org/2000/svg" class="text-success" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 1.5rem; height: 1.5rem;">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -315,6 +328,7 @@
                     <th>Connection</th>
                     <th>Queues</th>
                     <th class="text-end" style="width: 120px;">Processes</th>
+                    <th class="text-end" style="width: 180px;">Memory</th>
                     <th class="text-end" style="width: 180px;">Balancing</th>
                 </tr>
                 </thead>
@@ -333,6 +347,7 @@
                     <td class="text-muted">{{ supervisor.options.connection }}</td>
                     <td class="text-muted">{{ supervisor.options.queue.replace(/,/g, ', ') }}</td>
                     <td class="text-end text-muted">{{ countProcesses(supervisor.processes) }}</td>
+                    <td class="text-end text-muted">{{ formatMemory(supervisor.memory, supervisor.memory_limit) }}</td>
                     <td class="text-end text-muted" v-if="supervisor.options.balance">
                         {{ upperFirst(supervisor.options.balance) }}
                     </td>

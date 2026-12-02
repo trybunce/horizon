@@ -34,4 +34,20 @@ class MonitorMasterSupervisorMemoryTest extends IntegrationTest
 
         $monitor->handle(new MasterSupervisorLooped($master));
     }
+
+    public function test_memory_limits_with_units_are_compared_as_megabytes()
+    {
+        config(['horizon.memory_limit' => '1G']);
+
+        $monitor = new MonitorMasterSupervisorMemory;
+
+        $master = Mockery::mock(MasterSupervisor::class);
+
+        $master->shouldReceive('memoryUsage')->andReturn(600, 1100);
+        $master->shouldReceive('output')->once()->with('error', 'Memory limit exceeded: Using 1100/1024MB. Consider increasing horizon.memory_limit.');
+        $master->shouldReceive('terminate')->once()->with(12);
+
+        $monitor->handle(new MasterSupervisorLooped($master));
+        $monitor->handle(new MasterSupervisorLooped($master));
+    }
 }

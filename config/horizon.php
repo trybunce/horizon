@@ -207,6 +207,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Insights
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, workers measure the memory and CPU time of every job and
+    | supervisors sample their workers and record why they were restarted.
+    | Processes read this when they boot, so run horizon:terminate after.
+    |
+    | The first job of each worker loads classes and fills caches, so its
+    | memory is not typical of the job. You may skip measuring that job.
+    |
+    */
+
+    'insights' => [
+        'enabled' => env('HORIZON_INSIGHTS', false),
+        'skip_first_job' => true,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Fast Termination
     |--------------------------------------------------------------------------
     |

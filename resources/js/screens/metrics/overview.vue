@@ -47,7 +47,7 @@
 
 
             /**
-             * The columns of the table.
+             * The columns of the table. The memory and CPU columns are only measured with insights on.
              */
             columns() {
                 return [
@@ -56,6 +56,11 @@
                     { key: 'wait', title: this.waitTitle },
                     { key: 'failed', title: 'Failed' },
                     { key: 'timed_out', title: 'Timed Out' },
+                    ...(Horizon.insights ? [
+                        { key: 'peak_memory', title: 'Peak Memory' },
+                        { key: 'cpu', title: 'CPU' },
+                        { key: 'heap_growth', title: 'Heap Growth' },
+                    ] : []),
                 ];
             },
 
@@ -140,8 +145,16 @@
 
                 if (value === null || value === undefined) return '-';
 
-                if (column === 'runtime' || column === 'wait') {
+                if (column === 'cpu' && value < 0.001) {
+                    return '< 1 ms';
+                }
+
+                if (column === 'runtime' || column === 'wait' || column === 'cpu') {
                     return value < 1 ? `${Math.round(value * 1000)} ms` : `${value.toFixed(2)} s`;
+                }
+
+                if (column === 'peak_memory' || column === 'heap_growth') {
+                    return this.formatBytes(value);
                 }
 
                 return value.toLocaleString();

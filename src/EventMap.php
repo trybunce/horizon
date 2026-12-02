@@ -82,16 +82,22 @@ trait EventMap
             Listeners\ExpireSupervisors::class,
             Listeners\MonitorMasterSupervisorMemory::class,
             Listeners\RecordTrends::class,
+            Listeners\SampleInsights::class.'@master',
         ],
 
         Events\SupervisorLooped::class => [
             Listeners\PruneTerminatingProcesses::class,
             Listeners\MonitorSupervisorMemory::class,
             Listeners\MonitorWaitTimes::class,
+            Listeners\SampleInsights::class,
+        ],
+
+        \Illuminate\Queue\Events\WorkerStopping::class => [
+            Listeners\RecordWorkerRestart::class.'@stopping',
         ],
 
         Events\WorkerProcessRestarting::class => [
-            //
+            Listeners\RecordWorkerRestart::class,
         ],
 
         Events\SupervisorProcessRestarting::class => [

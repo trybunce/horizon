@@ -51,6 +51,24 @@ export default {
         },
 
         /**
+         * Format the given number of bytes, such as "12.5 MB". Negative values keep their sign.
+         */
+        formatBytes(bytes) {
+            if (bytes === null || bytes === undefined) return '-';
+
+            const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+            let value = Math.abs(bytes);
+            let unit = 0;
+
+            while (value >= 1024 && unit < units.length - 1) {
+                value /= 1024;
+                unit++;
+            }
+
+            return `${bytes < 0 ? '-' : ''}${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+        },
+
+        /**
          * Uppercase the first character of the string.
          */
         upperFirst(string) {

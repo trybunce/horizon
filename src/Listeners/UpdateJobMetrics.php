@@ -11,6 +11,7 @@ use Laravel\Horizon\Events\JobFailed;
 use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\JobResourceMeter;
 use Laravel\Horizon\Stopwatch;
 
 class UpdateJobMetrics
@@ -30,20 +31,32 @@ class UpdateJobMetrics
     public $watch;
 
     /**
+     * The job resource meter instance.
+     *
+     * @var \Laravel\Horizon\JobResourceMeter
+     */
+    public $meter;
+
+    /**
      * Create a new listener instance.
      *
      * @param  \Laravel\Horizon\Contracts\MetricsRepository  $metrics
      * @param  \Laravel\Horizon\Stopwatch  $watch
+     * @param  \Laravel\Horizon\JobResourceMeter|null  $meter
      * @return void
      */
-    public function __construct(MetricsRepository $metrics, Stopwatch $watch)
+    public function __construct(MetricsRepository $metrics, Stopwatch $watch, ?JobResourceMeter $meter = null)
     {
         $this->watch = $watch;
         $this->metrics = $metrics;
+        $this->meter = $meter ?? app(JobResourceMeter::class);
     }
 
     /**
      * Stop gathering metrics for a job.
+     *
+     * The memory and CPU figures, when measured, go along with the runtime. Repositories
+     * that do not take them simply ignore the extra argument.
      *
      * @param  \Laravel\Horizon\Events\JobDeleted  $event
      * @return void
@@ -56,12 +69,14 @@ class UpdateJobMetrics
 
         $time = $this->watch->check($id = $event->payload->id()) ?: 0;
 
+        $resources = $this->meter->stop($id);
+
         $this->metrics->incrementQueue(
-            $event->job->getQueue(), $time
+            $event->job->getQueue(), $time, $resources
         );
 
         $this->metrics->incrementJob(
-            $event->payload->displayName(), $time
+            $event->payload->displayName(), $time, $resources
         );
 
         $this->watch->forget($id);

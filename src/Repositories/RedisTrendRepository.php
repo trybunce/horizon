@@ -2,7 +2,6 @@
 
 namespace Laravel\Horizon\Repositories;
 
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Laravel\Horizon\Contracts\TrendRepository;
@@ -11,6 +10,8 @@ use Laravel\Horizon\WaitTimeCalculator;
 
 class RedisTrendRepository implements TrendRepository
 {
+    use UsesTrendBuckets;
+
     /**
      * The Redis connection instance.
      *
@@ -177,39 +178,6 @@ class RedisTrendRepository implements TrendRepository
         }
 
         $this->connection()->zremrangebyscore('trends:buckets', '-inf', '('.$oldest);
-    }
-
-    /**
-     * Get the start of the bucket the current time falls in.
-     *
-     * @return int
-     */
-    protected function bucket()
-    {
-        return intdiv(CarbonImmutable::now()->getTimestamp(), $this->interval()) * $this->interval();
-    }
-
-    /**
-     * Get the oldest bucket kept when the given bucket is the current one.
-     *
-     * @param  int  $current
-     * @return int
-     */
-    protected function oldestBucket($current)
-    {
-        $buckets = (int) floor(max((float) config('horizon.trends.retention', 24), 0) * 3600 / $this->interval());
-
-        return $current - (max($buckets, 1) - 1) * $this->interval();
-    }
-
-    /**
-     * Get the length of a bucket in seconds.
-     *
-     * @return int
-     */
-    protected function interval()
-    {
-        return max((int) config('horizon.trends.interval', 15), 1) * 60;
     }
 
     /**
