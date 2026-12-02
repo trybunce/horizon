@@ -22,4 +22,25 @@ class SupervisorOptionsTest extends IntegrationTest
         $this->assertStringContainsString('--json', $options->toWorkerCommand());
         $this->assertStringContainsString('--json', $options->toSupervisorCommand());
     }
+
+    public function test_queue_weights_are_passed_to_workers_and_supervisors()
+    {
+        $options = new SupervisorOptions('name', 'redis', 'high,default');
+        $this->assertStringNotContainsString('--weights', $options->toWorkerCommand());
+        $this->assertStringNotContainsString('--weights', $options->toSupervisorCommand());
+
+        $options->queueWeights = ['high' => 3, 'default' => 2];
+        $this->assertStringContainsString('--weights="high:3,default:2"', $options->toWorkerCommand());
+        $this->assertStringContainsString('--weights="high:3,default:2"', $options->toSupervisorCommand());
+    }
+
+    public function test_queue_weights_survive_a_json_round_trip()
+    {
+        $options = new SupervisorOptions('name', 'redis', 'high,default');
+        $options->queueWeights = ['high' => 3, 'default' => 2];
+
+        $restored = SupervisorOptions::fromArray(json_decode($options->toJson(), true));
+
+        $this->assertSame(['high' => 3, 'default' => 2], $restored->queueWeights);
+    }
 }

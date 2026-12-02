@@ -33,6 +33,19 @@ class SupervisorCommandTest extends IntegrationTest
         $this->assertSame(10, $this->myNiceness());
     }
 
+    public function test_supervisor_command_reads_queue_weights()
+    {
+        $this->app->instance(SupervisorFactory::class, $factory = new FakeSupervisorFactory);
+        $this->artisan('horizon:supervisor', [
+            'name' => 'foo',
+            'connection' => 'redis',
+            '--queue' => 'emails:high,default',
+            '--weights' => 'emails:high:3,default:2',
+        ]);
+
+        $this->assertSame(['emails:high' => 3, 'default' => 2], $factory->supervisor->options->queueWeights);
+    }
+
     private function myNiceness()
     {
         $pid = getmypid();

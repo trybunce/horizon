@@ -270,7 +270,7 @@ class HorizonServiceProvider extends ServiceProvider
         }
 
         $this->app->bind(Console\WorkCommand::class, function ($app) {
-            return new Console\WorkCommand($app['queue.worker'], $app['cache.store']);
+            return new Console\WorkCommand(Worker::fromWorker($app['queue.worker']), $app['cache.store']);
         });
 
         $this->configure();
