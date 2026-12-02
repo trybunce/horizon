@@ -226,6 +226,33 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Prometheus Export
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, Horizon serves its metrics for Prometheus to scrape. The
+    | path defaults to "prometheus" below the Horizon path and the domain to
+    | Horizon's domain. Metric names start with the prefix and underscore.
+    |
+    | This route has no session and skips Horizon's authorization, so only
+    | the allowed IPs may scrape it: exact IPv4 or IPv6 addresses or CIDR
+    | ranges, comma separated, or "*" for any. Others are refused (403).
+    |
+    | Behind a load balancer or proxy, the IP is the proxy's unless trusted
+    | proxies are configured. The middleware run after the IP allowlist.
+    |
+    */
+
+    'prometheus' => [
+        'enabled' => env('HORIZON_PROMETHEUS_ENABLED', false),
+        'path' => env('HORIZON_PROMETHEUS_PATH'),
+        'domain' => env('HORIZON_PROMETHEUS_DOMAIN'),
+        'allowed_ips' => env('HORIZON_PROMETHEUS_ALLOWED_IPS', '127.0.0.1,::1'),
+        'middleware' => [],
+        'prefix' => env('HORIZON_PROMETHEUS_PREFIX', 'horizon'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Fast Termination
     |--------------------------------------------------------------------------
     |

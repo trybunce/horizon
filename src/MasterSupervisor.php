@@ -50,6 +50,13 @@ class MasterSupervisor implements Pausable, Restartable, Terminable
     public $working = true;
 
     /**
+     * The time at which this master supervisor started, as a UNIX timestamp.
+     *
+     * @var int
+     */
+    public $startedAt;
+
+    /**
      * The output handler.
      *
      * @var \Closure|null
@@ -74,6 +81,7 @@ class MasterSupervisor implements Pausable, Restartable, Terminable
         $this->environment = $environment;
 
         $this->name = static::name();
+        $this->startedAt = CarbonImmutable::now()->getTimestamp();
         $this->supervisors = collect();
 
         $this->output = function () {

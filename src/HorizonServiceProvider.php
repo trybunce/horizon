@@ -73,6 +73,8 @@ class HorizonServiceProvider extends ServiceProvider
             return;
         }
 
+        $this->registerPrometheusRoute();
+
         Route::group([
             'domain' => config('horizon.domain', null),
             'prefix' => config('horizon.path'),
@@ -80,6 +82,35 @@ class HorizonServiceProvider extends ServiceProvider
             'middleware' => 'horizon',
         ], function () {
             $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
+        });
+    }
+
+    /**
+     * Register the Prometheus scrape route, if it is enabled.
+     *
+     * The route is registered before the dashboard's catch-all route and outside its middleware
+     * group, so it has no session and skips the dashboard authorization. The IP allowlist
+     * guards it instead and runs before the configured middleware.
+     *
+     * @return void
+     */
+    protected function registerPrometheusRoute()
+    {
+        if (! config('horizon.prometheus.enabled', false)) {
+            return;
+        }
+
+        Route::group([
+            'domain' => config('horizon.prometheus.domain') ?: config('horizon.domain'),
+            'middleware' => [
+                Http\Middleware\AllowPrometheusIps::class,
+                ...(array) config('horizon.prometheus.middleware', []),
+            ],
+        ], function () {
+            $path = config('horizon.prometheus.path') ?: trim((string) config('horizon.path'), '/').'/prometheus';
+
+            Route::get('/'.trim($path, '/'), [Http\Controllers\PrometheusController::class, 'index'])
+                ->name('horizon.prometheus');
         });
     }
 
@@ -108,6 +139,11 @@ class HorizonServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/horizon.php' => config_path('horizon.php'),
             ], 'horizon-config');
+
+            $this->publishes([
+                __DIR__.'/../resources/grafana/horizon-dashboard.json' => base_path('grafana/horizon-dashboard.json'),
+                __DIR__.'/../resources/grafana/README.md' => base_path('grafana/README.md'),
+            ], 'horizon-grafana');
         }
     }
 

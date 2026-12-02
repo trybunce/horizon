@@ -6,6 +6,7 @@ use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
+use Laravel\Horizon\QueuePauser;
 use Laravel\Horizon\WaitTimeCalculator;
 
 class DashboardStatsController extends Controller
@@ -21,6 +22,7 @@ class DashboardStatsController extends Controller
 
         return [
             'actualWait' => $this->longestWait($waits, 'actual'),
+            'allQueuesPaused' => app(QueuePauser::class)->allPaused(),
             'expectedWait' => $this->longestWait($waits, 'expected'),
             'failedJobs' => app(JobRepository::class)->countRecentlyFailed(),
             'jobsPerMinute' => app(MetricsRepository::class)->jobsProcessedPerMinute(),
@@ -30,6 +32,7 @@ class DashboardStatsController extends Controller
                 'recentJobs' => config('horizon.trim.recent'),
             ],
             'processes' => $this->totalProcessCount(),
+            'queuePausingSupported' => app(QueuePauser::class)->supported(),
             'queueWithMaxRuntime' => app(MetricsRepository::class)->queueWithMaximumRuntime(),
             'queueWithMaxThroughput' => app(MetricsRepository::class)->queueWithMaximumThroughput(),
             'recentJobs' => app(JobRepository::class)->countRecent(),
@@ -79,7 +82,7 @@ class DashboardStatsController extends Controller
         }
 
         return collect($masters)
-            ->every(fn ($master) => $master->status === 'paused') ? 'paused' : 'running';
+            ->contains(fn ($master) => $master->status === 'paused') ? 'paused' : 'running';
     }
 
     /**

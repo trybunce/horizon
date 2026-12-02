@@ -236,6 +236,47 @@ class RedisInsightsRepository implements InsightsRepository
         }
 
         $this->update('restarts', $updates);
+
+        $this->connection()->eval(
+            LuaScripts::updateInsights(), 1, $this->restartTotalsKey($supervisor),
+            ($this->bucketsKept() + 1) * $this->interval(), 'add', $this->field('count', [(string) $queue, $reason]), '1'
+        );
+    }
+
+    /**
+     * Get the worker restarts of the given supervisors per queue and reason, since the first one recorded.
+     *
+     * Unlike the trend buckets, these totals never go down. They are forgotten once a
+     * supervisor recorded no restart for the retention period.
+     *
+     * @param  array<int, string>  $supervisors
+     * @return array<string, array<int, array{queue: string, reason: string, count: int}>>
+     */
+    public function restartTotals(array $supervisors)
+    {
+        if (empty($supervisors = array_values($supervisors))) {
+            return [];
+        }
+
+        $hashes = array_values($this->pipeline(function ($pipe) use ($supervisors) {
+            foreach ($supervisors as $supervisor) {
+                $pipe->hgetall($this->restartTotalsKey($supervisor));
+            }
+        }));
+
+        $totals = [];
+
+        foreach ($supervisors as $index => $supervisor) {
+            foreach (is_array($hashes[$index] ?? null) ? $hashes[$index] : [] as $field => $count) {
+                $subject = json_decode(explode(':', $field, 2)[1] ?? '', true);
+
+                if (is_array($subject) && count($subject) === 2) {
+                    $totals[$supervisor][] = ['queue' => (string) $subject[0], 'reason' => (string) $subject[1], 'count' => (int) $count];
+                }
+            }
+        }
+
+        return $totals;
     }
 
     /**
@@ -352,6 +393,17 @@ class RedisInsightsRepository implements InsightsRepository
             fn ($index) => isset($counts[$index]) ? (int) $counts[$index] : ($sampled[$index] ? 0 : null),
             array_keys($sampled)
         );
+    }
+
+    /**
+     * Get the key of the restart totals of the given supervisor.
+     *
+     * @param  string  $supervisor
+     * @return string
+     */
+    protected function restartTotalsKey($supervisor)
+    {
+        return 'insights:restart_totals:'.$supervisor;
     }
 
     /**

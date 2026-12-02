@@ -74,7 +74,7 @@ class RedisSupervisorRepository implements SupervisorRepository
     {
         $records = $this->pipeline(function ($pipe) use ($names) {
             foreach ($names as $name) {
-                $pipe->hmget('supervisor:'.$name, ['name', 'master', 'pid', 'status', 'processes', 'options', 'memory', 'memory_limit']);
+                $pipe->hmget('supervisor:'.$name, ['name', 'master', 'pid', 'status', 'processes', 'options', 'memory', 'memory_limit', 'started_at']);
             }
         });
 
@@ -92,6 +92,7 @@ class RedisSupervisorRepository implements SupervisorRepository
                     'options' => json_decode($record[5], true),
                     'memory' => is_numeric($record[6] ?? null) ? (int) $record[6] : null,
                     'memory_limit' => is_numeric($record[7] ?? null) ? (int) $record[7] : null,
+                    'started_at' => is_numeric($record[8] ?? null) ? (int) $record[8] : null,
                 ];
             })
             ->filter()
@@ -112,7 +113,7 @@ class RedisSupervisorRepository implements SupervisorRepository
     /**
      * Update the information about the given supervisor process.
      *
-     * The memory of the supervisor and its limit are stored in bytes.
+     * The memory of the supervisor and its limit are stored in bytes, its start as a UNIX timestamp.
      *
      * @param  \Laravel\Horizon\Supervisor  $supervisor
      * @return void
@@ -134,6 +135,7 @@ class RedisSupervisorRepository implements SupervisorRepository
                     'options' => $supervisor->options->toJson(),
                     'memory' => (int) round($supervisor->memoryUsage() * 1024 * 1024),
                     'memory_limit' => MemoryLimit::toBytes($supervisor->options->memory) ?? '',
+                    'started_at' => $supervisor->startedAt ?? '',
                 ]
             );
 
