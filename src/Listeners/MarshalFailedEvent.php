@@ -6,6 +6,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Queue\Events\JobFailed as LaravelJobFailed;
 use Illuminate\Queue\Jobs\RedisJob;
 use Laravel\Horizon\Events\JobFailed;
+use Laravel\Horizon\Exceptions\RetryWindowExpired;
 
 class MarshalFailedEvent
 {
@@ -39,8 +40,10 @@ class MarshalFailedEvent
             return;
         }
 
+        $exception = RetryWindowExpired::explain($event->exception, $event->job) ?? $event->exception;
+
         $this->events->dispatch((new JobFailed(
-            $event->exception, $event->job, $event->job->getReservedJob()
+            $exception, $event->job, $event->job->getReservedJob()
         ))->connection($event->connectionName)->queue($event->job->getQueue()));
     }
 }

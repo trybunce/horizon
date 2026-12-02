@@ -51,6 +51,17 @@ Route::prefix('api')->group(function () {
     Route::get('/worker-resources', 'InsightsController@workerResources')->name('horizon.worker-resources.index');
     Route::get('/supervisor-insights', 'InsightsController@supervisors')->name('horizon.supervisor-insights.index');
 
+    // Alert Routes...
+    Route::get('/alerts', 'AlertsController@index')->name('horizon.alerts.index');
+    Route::get('/alerts/history', 'AlertsController@history')->name('horizon.alerts.history');
+    Route::get('/alerts/checks', 'AlertsController@checks')->name('horizon.alerts.checks');
+    Route::post('/alerts/acknowledge', 'AlertsController@acknowledge')->name('horizon.alerts.acknowledge');
+    Route::post('/alerts/snooze', 'AlertsController@snooze')->name('horizon.alerts.snooze');
+    Route::post('/alerts/clear', 'AlertsController@clear')->name('horizon.alerts.clear');
+    Route::post('/alerts/test', 'AlertsController@test')->name('horizon.alerts.test');
+    Route::post('/alerts/quiet', 'AlertsController@suppress')->name('horizon.alerts.quiet.store');
+    Route::delete('/alerts/quiet', 'AlertsController@endQuietWindow')->name('horizon.alerts.quiet.destroy');
+
     // Batches Routes...
     Route::get('/batches', 'BatchesController@index')->name('horizon.jobs-batches.index');
     Route::get('/batches/{id}', 'BatchesController@show')->name('horizon.jobs-batches.show');
@@ -58,12 +69,30 @@ Route::prefix('api')->group(function () {
 
     // Job Routes...
     Route::get('/jobs/pending', 'PendingJobsController@index')->name('horizon.pending-jobs.index');
+    Route::get('/jobs/reserved', 'ReservedJobsController@index')->name('horizon.reserved-jobs.index');
+    Route::get('/jobs/delayed', 'DelayedJobsController@index')->name('horizon.delayed-jobs.index');
+    Route::get('/jobs/queues/{queue}', 'QueueJobsController@index')->name('horizon.queue-jobs.index');
     Route::get('/jobs/completed', 'CompletedJobsController@index')->name('horizon.completed-jobs.index');
     Route::get('/jobs/silenced', 'SilencedJobsController@index')->name('horizon.silenced-jobs.index');
     Route::get('/jobs/failed', 'FailedJobsController@index')->name('horizon.failed-jobs.index');
     Route::get('/jobs/failed/{id}', 'FailedJobsController@show')->name('horizon.failed-jobs.show');
+    Route::post('/jobs/retry', 'RetryController@storeMany')->name('horizon.retry-jobs.store-many');
     Route::post('/jobs/retry/{id}', 'RetryController@store')->name('horizon.retry-jobs.show');
+    Route::post('/jobs/perform', 'PerformJobsController@storeMany')->name('horizon.perform-jobs.store-many');
+    Route::post('/jobs/perform/{id}', 'PerformJobsController@store')->name('horizon.perform-jobs.store');
+    Route::post('/jobs/stop/{id}', 'StopJobController@store')->name('horizon.stop-jobs.store');
+    Route::delete('/jobs', 'QueuedJobsController@destroyMany')->name('horizon.queued-jobs.destroy-many');
+    Route::delete('/jobs/{id}', 'QueuedJobsController@destroy')->name('horizon.queued-jobs.destroy');
     Route::get('/jobs/{id}', 'JobsController@show')->name('horizon.jobs.show');
+
+    // Queue Routes...
+    Route::delete('/queues/{connection}/{queue}', 'QueuesController@destroy')->name('horizon.queues.destroy');
+
+    // Lock Routes...
+    Route::get('/locks/unique', 'LocksController@index')->name('horizon.locks.index');
+    Route::delete('/locks/unique', 'LocksController@destroy')->name('horizon.locks.destroy');
+    Route::post('/locks/release-stranded', 'LocksController@releaseStranded')->name('horizon.locks.release-stranded');
+    Route::get('/locks/limits', 'LocksController@limits')->name('horizon.locks.limits');
 });
 
 // Catch-all Route...

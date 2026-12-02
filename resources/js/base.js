@@ -76,6 +76,32 @@ export default {
         },
 
         /**
+         * Ask for confirmation before running the given callback.
+         */
+        confirmAction(message, callback) {
+            this.$root.alert.type = 'confirmation';
+            this.$root.alert.autoClose = 0;
+            this.$root.alert.message = message;
+            this.$root.alert.confirmationProceed = callback;
+        },
+
+        /**
+         * Show the given message in an alert.
+         */
+        showAlert(type, message) {
+            this.$root.alert.type = type;
+            this.$root.alert.autoClose = type === 'success' ? 3000 : 0;
+            this.$root.alert.message = message;
+        },
+
+        /**
+         * Show the error message of a failed request.
+         */
+        showRequestError(error) {
+            this.showAlert('error', error.response?.data?.message || 'Something went wrong. Please try again.');
+        },
+
+        /**
          * Group array entries by a given key.
          */
         groupBy(array, key) {

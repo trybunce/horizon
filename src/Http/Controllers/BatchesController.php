@@ -64,7 +64,10 @@ class BatchesController extends Controller
 
         if ($batch) {
             $failedJobs = app(JobRepository::class)
-                ->getJobs($batch->failedJobIds);
+                ->getJobs($batch->failedJobIds)
+                ->each(function ($job) {
+                    $job->payload = json_encode($this->decodePayload($job->payload));
+                });
         }
 
         return [

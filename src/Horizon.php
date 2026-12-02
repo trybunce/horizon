@@ -5,6 +5,7 @@ namespace Laravel\Horizon;
 use Closure;
 use Exception;
 use Illuminate\Redis\Connections\Connection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use RuntimeException;
@@ -45,6 +46,13 @@ class Horizon
      * @var string
      */
     public static $email;
+
+    /**
+     * The custom alert checks.
+     *
+     * @var array<int, class-string<\Laravel\Horizon\Alerts\Checks\Check>>
+     */
+    public static $alertChecks = [];
 
     /**
      * Indicates if Horizon should use the dark theme.
@@ -252,6 +260,7 @@ class Horizon
         return [
             'path' => config('horizon.path'),
             'proxy_path' => config('horizon.proxy_path', ''),
+            'default_connection' => Arr::first((array) config('horizon.defaults'))['connection'] ?? 'redis',
             'insights' => (bool) config('horizon.insights.enabled', false),
         ];
     }
@@ -293,6 +302,21 @@ class Horizon
     public static function routeSmsNotificationsTo($number)
     {
         static::$smsNumber = $number;
+
+        return new static;
+    }
+
+    /**
+     * Register a custom alert check, which runs with the built-in checks.
+     *
+     * @param  class-string<\Laravel\Horizon\Alerts\Checks\Check>  $check
+     * @return static
+     */
+    public static function alertCheck($check)
+    {
+        if (! in_array($check, static::$alertChecks, true)) {
+            static::$alertChecks[] = $check;
+        }
 
         return new static;
     }

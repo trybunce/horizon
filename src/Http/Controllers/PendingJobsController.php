@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Contracts\ListsJobsByState;
 
 class PendingJobsController extends Controller
 {
@@ -35,10 +36,20 @@ class PendingJobsController extends Controller
      */
     public function index(Request $request)
     {
+        if (($filters = $this->jobFilters($request)) && $this->jobs instanceof ListsJobsByState) {
+            return [
+                'jobs' => $this->jobs
+                    ->getFiltered('pending', $request->query('starting_at', -1), $filters)
+                    ->map(fn ($job) => $this->decode($job))
+                    ->values(),
+                'total' => null,
+            ];
+        }
+
         $jobs = $this->jobs
             ->getPending($request->query('starting_at', -1))
             ->map(function ($job) {
-                $job->payload = json_decode($job->payload);
+                $job->payload = $this->decodePayload($job->payload);
 
                 return $job;
             })
@@ -58,7 +69,7 @@ class PendingJobsController extends Controller
      */
     protected function decode($job)
     {
-        $job->payload = json_decode($job->payload);
+        $job->payload = $this->decodePayload($job->payload);
 
         return $job;
     }

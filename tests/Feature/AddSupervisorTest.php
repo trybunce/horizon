@@ -11,6 +11,14 @@ use Laravel\Horizon\Tests\IntegrationTest;
 
 class AddSupervisorTest extends IntegrationTest
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // A master loop exits the process once its memory limit is passed, which the test suite may reach...
+        config(['horizon.memory_limit' => '1G']);
+    }
+
     public function test_add_supervisor_command_creates_new_supervisor_on_master_process()
     {
         $master = new MasterSupervisor;

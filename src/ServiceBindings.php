@@ -11,14 +11,20 @@ trait ServiceBindings
      */
     public $serviceBindings = [
         // General services...
+        Alerts\AlertManager::class,
+        Alerts\AlertNotifier::class,
+        Alerts\AlertRepository::class,
         AutoScaler::class,
         Contracts\ExportsMeasurements::class => PrometheusExporter::class,
         Contracts\HorizonCommandQueue::class => RedisHorizonCommandQueue::class,
         JobResourceMeter::class,
+        Listeners\RunAlertChecks::class,
         Listeners\SampleInsights::class,
+        Locks\DebouncedJobs::class,
         Listeners\TrimRecentJobs::class,
         Listeners\TrimFailedJobs::class,
         Listeners\TrimMonitoredJobs::class,
+        Listeners\VerifyLockIndex::class,
         Lock::class,
         ReleaseReasons::class,
         Stopwatch::class,
@@ -35,6 +41,7 @@ trait ServiceBindings
         Contracts\WorkloadRepository::class => Repositories\RedisWorkloadRepository::class,
 
         // Notifications...
+        Contracts\AlertNotification::class => Notifications\AlertNotification::class,
         Contracts\LongWaitDetectedNotification::class => Notifications\LongWaitDetected::class,
     ];
 }

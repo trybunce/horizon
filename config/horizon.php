@@ -113,6 +113,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Release Stranded Unique Locks
+    |--------------------------------------------------------------------------
+    |
+    | A job that is unique until processing keeps its lock when it fails
+    | before it runs, such as when it is picked up after its retryUntil.
+    | When enabled, Horizon releases the lock if the job still owns it.
+    |
+    */
+
+    'release_stranded_unique_locks' => env('HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Lock Insights
+    |--------------------------------------------------------------------------
+    |
+    | Horizon keeps track of the unique locks held by dispatched jobs and of
+    | the dispatches that were skipped because a lock was held, which are
+    | shown on the Locks & Limits screen. Disable this to store nothing.
+    |
+    */
+
+    'lock_insights' => env('HORIZON_LOCK_INSIGHTS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Wait Time Thresholds
     |--------------------------------------------------------------------------
     |
@@ -135,6 +161,10 @@ return [
     | persist the recent and failed jobs. Typically, recent jobs are kept
     | for one hour while all failed jobs are stored for an entire week.
     |
+    | The "reserved" and "delayed" values limit how long a job may stay in
+    | the in progress and delayed views after it was reserved or should
+    | have become available, so jobs lost by crashed workers age out.
+    |
     */
 
     'trim' => [
@@ -144,7 +174,23 @@ return [
         'recent_failed' => 10080,
         'failed' => 10080,
         'monitored' => 10080,
+        'reserved' => 10080,
+        'delayed' => 10080,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Stopped Job Expiration
+    |--------------------------------------------------------------------------
+    |
+    | When a running job is stopped from the dashboard, its worker is killed
+    | and Redis later moves the job back onto its queue. Horizon remembers
+    | stopped jobs for this many minutes so that copy fails at once. Keep
+    | this above the connection's "retry_after" and longest job timeout.
+    |
+    */
+
+    'cancel_expires' => 60,
 
     /*
     |--------------------------------------------------------------------------
@@ -249,6 +295,95 @@ return [
         'allowed_ips' => env('HORIZON_PROMETHEUS_ALLOWED_IPS', '127.0.0.1,::1'),
         'middleware' => [],
         'prefix' => env('HORIZON_PROMETHEUS_PREFIX', 'horizon'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Alerts
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, a live supervisor runs the checks below once per interval
+    | (in seconds) across the fleet under a Redis lock. An alert is sent once
+    | its condition held for the check's "for" seconds, then repeated with
+    | "Still firing" at most once per cooldown (0 sends it once). When the
+    | condition clears, a recovery goes out saying how long it lasted.
+    |
+    | After a deploy, notifications are held back for "suppress_after_deploy"
+    | seconds. The checks and their timers keep running, so what still fires
+    | when the quiet window ends is sent then. Recoveries are never held.
+    |
+    | Alerts go to every channel with a destination. An empty mail, Slack or
+    | SMS channel uses the route given to Horizon::routeMailNotificationsTo
+    | and its siblings. "routes" narrows the channels of a severity, e.g.
+    | 'critical' => ['slack', 'sms']; severities not listed go everywhere.
+    |
+    | Every check accepts "enabled", "for", "threshold", "window", "severity"
+    | (critical, warning or info) and "cooldown". Register your own checks,
+    | which extend Laravel\Horizon\Alerts\Checks\Check, using the method
+    | Horizon::alertCheck(MyCheck::class) in a service provider's boot.
+    |
+    | The "queues" overrides are keyed by queue or pool (comma-joined queues
+    | of a supervisor that does not balance them), with or without their
+    | connection. An entry for a queue beats one for its pool, otherwise
+    | the lowest threshold wins. An integer 0 turns an entry off, while
+    | the string "0" from env() is a threshold of 0. queue_wait reads
+    | "waits" above by pool key when no override applies, and while it
+    | covers a pool, LongWaitDetected notifications stand down for it.
+    |
+    | worker_crash_loop and memory_restarts need insights; stranded_lock and
+    | limiter_drop need lock insights. limiter_drop "groups" are keyed by
+    | limiter (optionally with its kind, e.g. "rate_limiter:uploads") or
+    | by job class; "circuit_open" counts jobs an open throttle held back.
+    |
+    | horizon_down only runs from "php artisan horizon:check", which you
+    | should schedule every minute; it exits non-zero while any check is
+    | unhappy, so it may also serve as a health probe.
+    |
+    */
+
+    'alerts' => [
+        'enabled' => env('HORIZON_ALERTS', false),
+        'channels' => [
+            'mail' => env('HORIZON_ALERT_MAIL'),
+            'slack' => env('HORIZON_ALERT_SLACK'),
+            'sms' => env('HORIZON_ALERT_SMS'),
+            'webhook' => env('HORIZON_ALERT_WEBHOOK'),
+            'webhook_headers' => [],
+            'webhook_timeout' => 5,
+        ],
+        'routes' => [],
+        'interval' => 60,
+        'cooldown' => 900,
+        'suppress_after_deploy' => 300,
+        'history' => 200,
+        'checks' => [
+            'horizon_down' => ['enabled' => true, 'for' => 120],
+            'queue_wait' => ['enabled' => true, 'for' => 60, 'threshold' => 60, 'queues' => []],
+            'queue_stalled' => ['enabled' => true, 'for' => 300],
+            'queue_not_draining' => ['enabled' => true, 'for' => 300, 'threshold' => 900, 'window' => 600, 'queues' => []],
+            'queue_paused' => ['enabled' => true, 'for' => 900],
+            'failure_rate' => [
+                'enabled' => true,
+                'threshold' => 10,
+                'window' => 300,
+                'per' => 'queue', // or "job"
+                'mode' => 'count', // or "percent"
+                'min_jobs' => 20,
+                'queues' => [],
+                'jobs' => [],
+            ],
+            'misconfiguration' => ['enabled' => true, 'cooldown' => 86400],
+            'unserved_queue' => ['enabled' => true, 'for' => 300, 'ignore' => []],
+            'supervisor_out_of_memory' => ['enabled' => true],
+            'master_out_of_memory' => ['enabled' => true],
+            'process_launch_failed' => ['enabled' => true],
+            'worker_crash_loop' => ['enabled' => true, 'threshold' => 5, 'window' => 300],
+            'memory_restarts' => ['enabled' => true, 'threshold' => 10, 'window' => 900],
+            'job_timeout' => ['enabled' => true, 'threshold' => 5, 'window' => 600, 'jobs' => []],
+            'reservation_expired' => ['enabled' => true],
+            'stranded_lock' => ['enabled' => true, 'threshold' => 300],
+            'limiter_drop' => ['enabled' => true, 'threshold' => 10, 'window' => 3600, 'circuit_open' => 0, 'groups' => []],
+        ],
     ],
 
     /*

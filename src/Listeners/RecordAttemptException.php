@@ -9,6 +9,7 @@ use Illuminate\Queue\TimeoutExceededException;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\ReleaseReasons;
+use Throwable;
 
 class RecordAttemptException
 {
@@ -80,6 +81,24 @@ class RecordAttemptException
             'class' => TimeoutExceededException::class,
             'message' => $timeout === null ? 'Job timed out' : "Job timed out after {$timeout}s",
             'trace' => null,
+        ]);
+    }
+
+    /**
+     * Record an attempt whose exception was caught by job middleware before the job was released.
+     *
+     * @param  \Illuminate\Queue\Jobs\RedisJob  $job
+     * @param  \Throwable  $exception
+     * @param  string  $type
+     * @return void
+     */
+    public function caught(RedisJob $job, Throwable $exception, $type)
+    {
+        $this->record($job, [
+            'type' => $type,
+            'class' => get_class($exception),
+            'message' => $exception->getMessage(),
+            'trace' => (string) $exception,
         ]);
     }
 

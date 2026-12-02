@@ -48,7 +48,7 @@ class JobsController extends Controller
      */
     protected function decode($job)
     {
-        $job->payload = json_decode($job->payload);
+        $job->payload = $this->decodePayload($job->payload);
 
         $job->previous_attempts = json_decode($job->previous_attempts ?? '[]') ?: [];
 
