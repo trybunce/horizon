@@ -1,12 +1,5 @@
 <p align="center"><img width="373" height="60" src="/art/logo.svg" alt="Laravel Horizon"></p>
 
-<p align="center">
-<a href="https://github.com/laravel/horizon/actions"><img src="https://github.com/laravel/horizon/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/horizon"><img src="https://img.shields.io/packagist/dt/laravel/horizon" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/horizon"><img src="https://img.shields.io/packagist/v/laravel/horizon" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/horizon"><img src="https://img.shields.io/packagist/l/laravel/horizon" alt="License"></a>
-</p>
-
 ## Introduction
 
 Horizon provides a beautiful dashboard and code-driven configuration for your Laravel powered Redis queues. Horizon allows you to easily monitor key metrics of your queue system such as job throughput, runtime, and job failures.
@@ -17,13 +10,362 @@ All of your worker configuration is stored in a single, simple configuration fil
 <img src="https://laravel.com/img/docs/horizon-example.png">
 </p>
 
+## About This Fork
+
+This is Bunce's fork of [laravel/horizon](https://github.com/laravel/horizon), based on Horizon 5.52. It is a drop-in replacement: the package name, the `Laravel\Horizon` namespace, `config/horizon.php`, the `viewHorizon` gate, every `horizon:*` command and the `/horizon` dashboard work as before. Everything in the [official documentation](https://laravel.com/docs/horizon) still applies.
+
+On top of upstream Horizon, the fork adds:
+
+- [Job lifecycle logging](#job-lifecycle-logging), release reasons and previous attempt failures
+- [Job state views and job actions](#job-state-views-and-job-actions): In Progress, Scheduled and Retries tabs, per-queue drill-down, delete, empty queue, Perform Now, bulk retry and stopping a running job
+- [Job arguments and search](#job-arguments-and-search) with masking of secrets
+- [Queue pausing](#queue-pausing) from the dashboard, on every host
+- [Weighted queues and front-of-queue dispatching](#weighted-queues-and-front-of-queue-dispatching)
+- [Locks & Limits](#locks--limits): stranded unique locks, skipped dispatches and drop-in job middleware
+- [Metrics, trends and wait times](#metrics-trends-and-wait-times)
+- [Insights](#insights): job cost, worker fleet resources and restart reasons
+- [Prometheus metrics and a Grafana dashboard](#prometheus-and-grafana)
+- [Alerts](#alerts) with 17 built-in checks, recovery messages and an Alerts screen
+- [A Schedule screen](#schedule-screen) for scheduled tasks
+- [A read-only MCP server](#mcp-server) for AI agents
+- A dashboard that works on phones and tablets
+- Laravel 10 and 11 support, which upstream dropped in 5.52
+
+## Requirements
+
+- PHP 8.2 or newer
+- Laravel 10, 11, 12 or 13
+- A Redis queue connection (`phpredis` or `predis`)
+- The `pcntl` and `posix` PHP extensions
+
+Some features need a newer Laravel version. See [Laravel version support](#laravel-version-support).
+
+## Installation
+
+Add the fork as a repository and require the `5.x-dev` version, which points to the `main` branch:
+
+```bash
+composer config repositories.horizon vcs https://github.com/trybunce/horizon
+composer require "laravel/horizon:5.x-dev" -W
+```
+
+If the app does not use Horizon yet, run `php artisan horizon:install`. There are no assets to publish: the dashboard is served from the package.
+
+Restart your workers so they run the new code:
+
+```bash
+php artisan horizon:terminate
+```
+
+Schedule the snapshot command (needed for metrics) and the check command (needed for alerts):
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('horizon:snapshot')->everyFiveMinutes();
+Schedule::command('horizon:check')->everyMinute();
+```
+
+On Laravel 10, add the same two commands to `schedule()` in `app/Console/Kernel.php`.
+
+Every new configuration key has a default, so an existing `config/horizon.php` keeps working. To see all new options, compare your file with [`config/horizon.php`](config/horizon.php) in this repository.
+
+## Features
+
+### Job Lifecycle Logging
+
+Set `HORIZON_LOG_CHANNEL` to a log channel to log every transition a queued job makes. Logging is off when the value is empty.
+
+Each line starts with `[job:ID]` and carries structured context (`event`, `job_id`, `job`, `connection`, `queue`). The log level of each event is fixed, so the channel's own level controls the volume:
+
+| Level | Events |
+|---|---|
+| `debug` | `job.pending`, `job.reserved`, `job.completed` |
+| `info` | `job.released`, `job.migrated`, `job.retried`, `job.interrupted`, `job.debounced` |
+| `warning` | `job.timed_out`, `job.reservation_expired`, `queue.failed_over`, `unique_lock.*`, `job.rate_limited_dropped`, `job.overlap_dropped`, releases caused by an exception |
+| `error` | `job.failed` |
+
+`job.released` lines carry a release reason: `exception`, `released`, `interrupted`, or a middleware reason (`rate_limited`, `without_overlapping`, `exceptions_throttled`, `throttled_exception`).
+
+When an attempt throws but the job will be retried, the failure is kept on the job and shown in a **Previous Attempts** panel. `attempt_exceptions` sets how many are kept per job (default `1`, `0` turns it off).
+
+At start, `php artisan horizon` warns about every supervisor whose `timeout` is not below the `retry_after` of its connection, because long jobs can then run twice.
+
+### Job State Views and Job Actions
+
+The Jobs screen has In Progress, Pending, Scheduled, Retries, Completed and Failed tabs. Scheduled shows delayed jobs that never ran, and Retries shows jobs that are waiting out a backoff after a failure. Each queue name opens the same tabs for that queue only (`/horizon/queues/{queue}`). The workload table shows pending, delayed and failed counts for each queue.
+
+From the dashboard you can:
+
+- delete a pending or delayed job, or empty a whole queue
+- run a delayed job now (**Perform Now**)
+- retry failed jobs one by one or in bulk
+- stop a running job. The master on that host stops the worker only if the process is one of its own workers. A cancel flag (`cancel_expires`, default 60 minutes) then fails the copy of the job that comes back.
+
+Deleting jobs, emptying a queue and `horizon:clear` also release the `ShouldBeUnique` locks of the removed jobs.
+
+### Job Arguments and Search
+
+Horizon stores the arguments of each job when it is dispatched and shows them in the job list and in an **Arguments** panel. The queued payload does not change.
+
+- Eloquent models are stored as class and key.
+- Nested objects are read for public properties only.
+- Any value whose name contains an entry of `job_arguments.hidden` is stored as `[hidden]`. The default list covers names such as `password`, `secret`, `token`, `api_key`, `authorization`, `card_number`, `cvv`, `private_key`, `bearer`, `cookie` and `session`. Matching ignores case and separators. Your own list replaces the default.
+- `max_depth`, `max_items`, `max_string` and `max_length` limit the stored size.
+- Jobs that implement `ShouldBeEncrypted` get no arguments.
+- `HORIZON_JOB_ARGUMENTS=false` turns it off.
+
+The search box on the job lists searches arguments as well as class names:
+
+```text
+SendInvoice                  class name, argument name or argument value
+checkout_id: 3               argument checkoutId, checkout_id or checkout.id equal to 3 (never 30)
+email: acme                  substring match for text values
+name: "Ada Lovelace"         quoted values
+SendInvoice checkout_id: 3   every term must match
+```
+
+`HORIZON_AUTO_TAGS=false` stops Horizon from tagging jobs with the Eloquent models they carry. Tags from a `tags()` method still work.
+
+### Queue Pausing
+
+- **All masters:** the Pause button on the dashboard status tile (or `POST /horizon/api/pause`) sends a command through Redis to every master, on every host. `horizon:pause` still works on the local host only.
+- **One queue:** the Pause button next to a queue uses Laravel's own queue pause (Laravel 12.40 or newer, with a shared cache store). The autoscaler does not add processes to a paused queue.
+- **All queues:** on Laravel 13.25 or newer the dashboard shows Laravel's pause-all switch and lets you lift it.
+
+### Weighted Queues and Front-of-Queue Dispatching
+
+With `balance` set to `false`, a supervisor normally takes jobs from its queues strictly from left to right. `queueWeights` makes the order proportional instead, so busy high-priority queues cannot starve the others:
+
+```php
+'supervisor-1' => [
+    'connection' => 'redis',
+    'queue' => ['high', 'default', 'low'],
+    'balance' => false,
+    'queueWeights' => ['high' => 3, 'default' => 2], // "low" gets weight 1
+],
+```
+
+On each poll the worker draws the queue order by weight. With `block_for`, a worker checks all its queues first and then waits on all of them at once. Weights with `balance` set to `simple` or `auto` throw an exception, because each queue then has its own pool.
+
+To push one urgent job to the head of its queue, add the `Laravel\Horizon\InteractsWithFrontOfQueue` trait to the job:
+
+```php
+ProcessPodcast::dispatch($podcast)->onFront();
+```
+
+This works for jobs without a delay on Redis queues.
+
+### Locks & Limits
+
+The **Locks & Limits** screen (`/horizon/locks`) shows what holds jobs back without failing them:
+
+- held `ShouldBeUnique` and `WithoutOverlapping` locks, with flags for stranded locks (the job is gone but the lock is still held)
+- dispatches skipped because a unique lock was held
+- debounced jobs (Laravel 13.6 or newer)
+- jobs released or dropped by rate limiters and throttles
+
+Release a lock from the screen, or release every stranded lock with:
+
+```bash
+php artisan horizon:release-stranded-locks --dry-run
+php artisan horizon:release-stranded-locks
+```
+
+Every release is owner-checked, so a lock that a newer dispatch took is never released.
+
+- `HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS` (default `true`): releases the lock of a `ShouldBeUniqueUntilProcessing` job that fails before it starts, for example when it is picked up after its `retryUntil()` deadline. Such failures get a clear `RetryWindowExpired` exception.
+- `HORIZON_LOCK_INSIGHTS` (default `true`): stores the data for the screen. `false` stores nothing.
+- Skipped dispatches are counted automatically on Laravel 13.25 or newer. On older versions, add the `Laravel\Horizon\Locks\TracksSkippedDispatches` trait to the job.
+
+To see rate limiter, throttle and overlap data, import the drop-in middleware from `Laravel\Horizon\Middleware` instead of `Illuminate\Queue\Middleware`. They behave like the framework classes:
+
+```php
+use Laravel\Horizon\Middleware\RateLimited;          // also RateLimitedWithRedis
+use Laravel\Horizon\Middleware\ThrottlesExceptions;  // also ThrottlesExceptionsWithRedis
+use Laravel\Horizon\Middleware\WithoutOverlapping;
+```
+
+### Metrics, Trends and Wait Times
+
+- The metrics screen has aggregate charts across all queues and jobs, and a sortable table with throughput, runtime, wait and failures.
+- Runtime and wait are moving averages (`metrics.ema_alpha`, default `0.05`). Failures, timeouts and releases are counted per job class and queue, with running totals that never reset.
+- Each queue shows two wait times: **actual** (age of the oldest waiting job) and **expected** (average wait of recent jobs).
+- Trend charts show workload, wait and failures over time. `trends.interval` (minutes per point, default `15`) and `trends.retention` (hours, default `24`) control them. The master process records them, so no extra command is needed.
+
+### Insights
+
+Set `HORIZON_INSIGHTS=true`, then run `php artisan horizon:terminate`.
+
+- Peak memory, heap growth and CPU time per job class and queue. Each worker's first job is left out by default (`insights.skip_first_job`).
+- Memory and CPU of the whole worker fleet, sampled every 10 seconds, and workers per queue over time.
+- Why workers were replaced: `memory`, `timed_out`, `max_jobs`, `max_time` or `crashed`.
+
+Supervisor and master memory against their limits is always shown on the dashboard and in `php artisan horizon:supervisors`. A `memory` limit with a unit, such as `"512M"`, is supported.
+
+### Prometheus and Grafana
+
+Set `HORIZON_PROMETHEUS_ENABLED=true` to serve metrics in Prometheus text format at `/horizon/prometheus`. When it is off, the route does not exist.
+
+- The endpoint has no login. An IP allowlist protects it: `HORIZON_PROMETHEUS_ALLOWED_IPS` (default `127.0.0.1,::1`; IPv4, IPv6, CIDR ranges and `*` are accepted). Behind a proxy or load balancer, configure trusted proxies, or every request seems to come from the proxy.
+- `HORIZON_PROMETHEUS_PATH`, `HORIZON_PROMETHEUS_DOMAIN` and `HORIZON_PROMETHEUS_PREFIX` (default `horizon`) change the route and the metric names. `prometheus.middleware` adds middleware after the allowlist.
+- Counters never go down across snapshots, so `rate()` and `increase()` work. The job label is `job_class`.
+
+Import the bundled Grafana dashboard:
+
+```bash
+php artisan vendor:publish --tag=horizon-grafana
+```
+
+This writes `grafana/horizon-dashboard.json` and a short README with a sample scrape configuration.
+
+### Alerts
+
+Set `HORIZON_ALERTS=true` and schedule `horizon:check` every minute (see [Installation](#installation)). Alerts go to mail, Slack, SMS (Vonage) and a JSON webhook:
+
+```dotenv
+HORIZON_ALERTS=true
+HORIZON_ALERT_MAIL=ops@example.com
+HORIZON_ALERT_SLACK=https://hooks.slack.com/services/...
+HORIZON_ALERT_SMS=+2348000000000
+HORIZON_ALERT_WEBHOOK=https://example.com/horizon-alerts
+```
+
+An empty channel falls back to `Horizon::routeMailNotificationsTo()`, `routeSlackNotificationsTo()` and `routeSmsNotificationsTo()`. `alerts.routes` sends each severity (`critical`, `warning`, `info`) to chosen channels only.
+
+Built-in checks:
+
+| Check | Reports |
+|---|---|
+| `horizon_down` | No master supervisor is running |
+| `queue_wait` | The oldest job waited longer than its `waits` threshold. It replaces the long-wait notification for the queues it covers. |
+| `queue_stalled` | Jobs wait and workers are assigned, but nothing finishes |
+| `queue_not_draining` | The backlog keeps growing and the time to clear rises |
+| `queue_paused` | A master, supervisor or queue stayed paused |
+| `failure_rate` | Many failures on one queue or job class (count or percent) |
+| `misconfiguration` | A supervisor `timeout` is not below its connection `retry_after` |
+| `unserved_queue` | Jobs wait on a queue that no supervisor serves |
+| `supervisor_out_of_memory`, `master_out_of_memory` | A process went over its memory limit |
+| `process_launch_failed` | A worker process could not start |
+| `worker_crash_loop` | Workers keep dying without a reason (needs insights) |
+| `memory_restarts` | Workers keep restarting at their memory limit (needs insights) |
+| `job_timeout` | One job class keeps timing out |
+| `reservation_expired` | A job was still running when `retry_after` ran out, so it will run twice |
+| `stranded_lock` | A unique or overlap lock outlived its job |
+| `limiter_drop` | Rate limiters or throttles dropped jobs |
+
+Each check accepts `enabled`, `for` (seconds the condition must hold before anyone is told), `threshold`, `window`, `severity` and `cooldown`, plus per-queue or per-job overrides. `alerts.cooldown` (default 900 seconds) repeats a still-firing alert, every alert sends a recovery message, and `alerts.suppress_after_deploy` (default 300 seconds) holds notifications back after a deploy.
+
+```bash
+php artisan horizon:alert:test                      # send a test alert to every channel
+php artisan horizon:alert:test --severity=critical  # test one severity's route
+php artisan horizon:alerts                          # what is firing now
+php artisan horizon:alerts --history
+php artisan horizon:alerts --end-quiet-window
+php artisan horizon:check                           # exits non-zero when a check is unhappy
+```
+
+The **Alerts** screen (`/horizon/alerts`) lists firing alerts, history and the effective settings of each check, and lets you ack, snooze, clear or open a quiet window. Add your own checks by extending `Laravel\Horizon\Alerts\Checks\Check` and registering them with `Horizon::alertCheck(MyCheck::class)`.
+
+### Schedule Screen
+
+The **Schedule** screen (`/horizon/schedule`) shows every scheduled task with its last 30 runs: ran, failed, skipped, paused or missed, with duration, exit code and host. It needs no setup: the screen fills in on the next `schedule:run` or `schedule:work`.
+
+- **Pause** holds a task on every scheduler and survives deploys.
+- **Run now** queues the task on `HORIZON_SCHEDULE_CONNECTION` and `HORIZON_SCHEDULE_QUEUE` (app defaults when empty; `sync` is refused).
+- Task metrics appear on the metrics screen.
+- `HORIZON_SCHEDULE=false` turns the screen and recording off.
+
+Test your whole schedule in your test suite:
+
+```php
+use Laravel\Horizon\Horizon;
+
+public function test_the_schedule_is_valid(): void
+{
+    Horizon::assertScheduleIsValid();
+}
+```
+
+It catches invalid cron expressions and timezones, unknown commands and job classes, and tasks that cannot be told apart.
+
+### MCP Server
+
+Install [`laravel/mcp`](https://github.com/laravel/mcp) (Laravel 11.45 or newer, or 12.41 or newer) to register a read-only MCP server named `horizon`. Its tools are `queue-overview`, `list-supervisors`, `list-jobs`, `get-job`, `get-metrics`, `get-trends`, `list-batches` and `get-batch`. They never return raw payloads, only the masked arguments.
+
+```bash
+composer require --dev laravel/mcp
+php artisan mcp:start horizon        # local stdio server
+php artisan mcp:inspector horizon    # try the tools
+```
+
+An HTTP endpoint for remote agents is off by default. Turn it on with `HORIZON_MCP_WEB_ENABLED=true` and protect it with token middleware in `mcp.web.middleware`; requests must also pass the `viewHorizon` gate. In the `local` environment the route is only registered when `HORIZON_MCP_WEB_ALLOW_LOCAL=true`. `HORIZON_MCP_ENABLED=false` turns the server off completely.
+
+The package also ships Laravel Boost guidelines and the `configure-horizon` and `horizon-alerts` skills.
+
+## Environment Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HORIZON_LOG_CHANNEL` | empty (off) | Log channel for job lifecycle events |
+| `HORIZON_JOB_ARGUMENTS` | `true` | Capture and search job arguments |
+| `HORIZON_AUTO_TAGS` | `true` | Tag jobs with the Eloquent models they carry |
+| `HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS` | `true` | Release locks of unique jobs that fail before they start |
+| `HORIZON_LOCK_INSIGHTS` | `true` | Data for the Locks & Limits screen |
+| `HORIZON_INSIGHTS` | `false` | Job cost, fleet resources and restart reasons |
+| `HORIZON_PROMETHEUS_ENABLED` | `false` | Prometheus endpoint |
+| `HORIZON_PROMETHEUS_ALLOWED_IPS` | `127.0.0.1,::1` | IP allowlist for the Prometheus endpoint |
+| `HORIZON_PROMETHEUS_PATH` / `_DOMAIN` / `_PREFIX` | Horizon path, Horizon domain, `horizon` | Prometheus route and metric names |
+| `HORIZON_ALERTS` | `false` | Alert engine |
+| `HORIZON_ALERT_MAIL` / `_SLACK` / `_SMS` / `_WEBHOOK` | empty | Alert destinations |
+| `HORIZON_SCHEDULE` | `true` | Schedule screen and recording |
+| `HORIZON_SCHEDULE_CONNECTION` / `_QUEUE` | app defaults | Where Run now queues tasks |
+| `HORIZON_MCP_ENABLED` | `true` | MCP server (when `laravel/mcp` is installed) |
+| `HORIZON_MCP_WEB_ENABLED` | `false` | MCP over HTTP |
+| `HORIZON_MCP_WEB_ALLOW_LOCAL` | `false` | Allow MCP over HTTP in the `local` environment |
+| `HORIZON_MCP_PATH` / `_DOMAIN` | Horizon path + `/mcp`, Horizon domain | MCP route |
+
+Other new options, such as `attempt_exceptions`, `cancel_expires`, `job_arguments`, `trends`, `metrics.ema_alpha`, `trim.delayed`, `trim.reserved` and the alert checks, are in [`config/horizon.php`](config/horizon.php) with comments.
+
+## Laravel Version Support
+
+All features work on Laravel 10 to 13, except these:
+
+| Feature | Needs |
+|---|---|
+| Pausing one queue | Laravel 12.40 |
+| Pause-all switch | Laravel 13.25 |
+| Automatic skipped-dispatch tracking | Laravel 13.25 (older versions: `TracksSkippedDispatches` trait) |
+| Debounced jobs | Laravel 13.6 |
+| Interrupted-job logging | Laravel 13.7 |
+| MCP server | `laravel/mcp`: Laravel 11.45 or 12.41 |
+
+## Security Notes
+
+- Everyone who passes the `viewHorizon` gate can also delete jobs, empty queues, pause queues, stop jobs, release locks and run scheduled tasks. Keep the gate narrow. In the `local` environment Horizon lets everyone in.
+- Argument masking only affects the stored arguments. The job's **Data** panel still shows the serialized payload, as in upstream Horizon. Keep secrets out of job payloads.
+- The Prometheus endpoint has no login and relies on the IP allowlist.
+- The MCP HTTP endpoint is off by default, and the `viewHorizon` gate protects it.
+
+## Going Back to Upstream Horizon
+
+Remove the repository entry, require upstream again and restart the workers:
+
+```bash
+composer config --unset repositories.horizon
+composer require laravel/horizon:^5.52 -W
+php artisan horizon:terminate
+```
+
+The fork adds no database tables. Its extra Redis keys expire on their own, and upstream Horizon ignores the extra configuration keys.
+
 ## Official Documentation
 
 Documentation for Horizon can be found on the [Laravel website](https://laravel.com/docs/horizon).
 
 ## Contributing
 
-Thank you for considering contributing to Horizon! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Thank you for considering contributing to Horizon! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions). Changes that only concern this fork go to [trybunce/horizon](https://github.com/trybunce/horizon).
 
 ## Code of Conduct
 
