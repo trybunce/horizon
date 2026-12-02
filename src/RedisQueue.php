@@ -38,6 +38,21 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Get the payload of the oldest job that is ready to process.
+     *
+     * @param  string|null  $queue
+     * @return string|null
+     */
+    public function oldestReadyJob($queue = null)
+    {
+        $key = method_exists(parent::class, 'getQueueRedisKey')
+            ? $this->getQueueRedisKey($queue)
+            : $this->getQueue($queue);
+
+        return $this->getConnection()->lindex($key, 0) ?: null;
+    }
+
+    /**
      * Push a new job onto the queue.
      *
      * @param  object|string  $job

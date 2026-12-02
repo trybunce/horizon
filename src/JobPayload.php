@@ -80,6 +80,26 @@ class JobPayload implements ArrayAccess
     }
 
     /**
+     * Get the time the job became available to workers, as a UNIX timestamp in seconds.
+     *
+     * This is the push time plus any delay, or null for payloads Horizon did not push.
+     *
+     * @return float|null
+     */
+    public function availableAt()
+    {
+        $pushedAt = $this->decoded['pushedAt'] ?? null;
+
+        if (! is_numeric($pushedAt)) {
+            return null;
+        }
+
+        $delay = $this->decoded['delay'] ?? null;
+
+        return (float) $pushedAt + (is_numeric($delay) ? max((float) $delay, 0) : 0);
+    }
+
+    /**
      * Determine if the job has been silenced.
      *
      * @return bool

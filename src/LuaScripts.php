@@ -10,6 +10,7 @@ class LuaScripts
      * KEYS[1] - The name of the key being updated
      * KEYS[2] - The name of the key of the metrics group
      * ARGV[1] - The runtime in milliseconds of the current job
+     * ARGV[2] - The weight of the current job in the moving average runtime
      *
      * @return string
      */
@@ -17,21 +18,98 @@ class LuaScripts
     {
         return <<<'LUA'
             redis.call('hsetnx', KEYS[1], 'throughput', 0)
-            
+
             redis.call('sadd', KEYS[2], KEYS[1])
-            
+
             local hash = redis.call('hmget', KEYS[1], 'throughput', 'runtime')
 
             local throughput = hash[1] + 1
-            local runtime = 0
+            local runtime = tonumber(ARGV[1])
 
             if hash[2] then
-                runtime = ((hash[1] * tonumber(hash[2])) + tonumber(ARGV[1])) / throughput
-            else
-                runtime = tonumber(ARGV[1])
+                runtime = (tonumber(ARGV[2]) * runtime) + ((1 - tonumber(ARGV[2])) * tonumber(hash[2]))
             end
 
             redis.call('hmset', KEYS[1], 'throughput', throughput, 'runtime', runtime)
+LUA;
+    }
+
+    /**
+     * Update the moving average wait of a job and its queue.
+     *
+     * KEYS[1] - The name of the job metrics key
+     * KEYS[2] - The name of the key of the job metrics group
+     * KEYS[3] - The name of the queue metrics key
+     * KEYS[4] - The name of the key of the queue metrics group
+     * ARGV[1] - The wait in milliseconds of the current job
+     * ARGV[2] - The weight of the current job in the moving average wait
+     *
+     * @return string
+     */
+    public static function updateWaitMetrics()
+    {
+        return <<<'LUA'
+            for i = 1, #KEYS, 2 do
+                redis.call('sadd', KEYS[i + 1], KEYS[i])
+
+                local current = redis.call('hget', KEYS[i], 'wait')
+                local wait = tonumber(ARGV[1])
+
+                if current then
+                    wait = (tonumber(ARGV[2]) * wait) + ((1 - tonumber(ARGV[2])) * tonumber(current))
+                end
+
+                redis.call('hset', KEYS[i], 'wait', wait)
+            end
+LUA;
+    }
+
+    /**
+     * Increment a counter in the metrics of a job and its queue.
+     *
+     * KEYS[1] - The name of the job metrics key
+     * KEYS[2] - The name of the key of the job metrics group
+     * KEYS[3] - The name of the queue metrics key
+     * KEYS[4] - The name of the key of the queue metrics group
+     * ARGV[1] - The name of the counter
+     *
+     * @return string
+     */
+    public static function incrementMetricsCounter()
+    {
+        return <<<'LUA'
+            for i = 1, #KEYS, 2 do
+                redis.call('sadd', KEYS[i + 1], KEYS[i])
+                redis.call('hincrby', KEYS[i], ARGV[1], 1)
+            end
+LUA;
+    }
+
+    /**
+     * Close the current metrics window of a job or queue.
+     *
+     * The window counters are added to the running totals and start over, all at once, so a
+     * reader of total plus open window never counts a job twice. The moving averages carry on.
+     *
+     * KEYS[1] - The name of the metrics key
+     *
+     * @return string
+     */
+    public static function snapshotMetrics()
+    {
+        return <<<'LUA'
+            local values = redis.call('hmget', KEYS[1], 'throughput', 'runtime', 'wait', 'failed', 'timed_out', 'released')
+            local totals = {[1] = 'total_processed', [4] = 'total_failed', [5] = 'total_timed_out', [6] = 'total_released'}
+
+            for index, total in pairs(totals) do
+                if values[index] then
+                    redis.call('hincrby', KEYS[1], total, values[index])
+                end
+            end
+
+            redis.call('hdel', KEYS[1], 'throughput', 'failed', 'timed_out', 'released')
+
+            return values
 LUA;
     }
 

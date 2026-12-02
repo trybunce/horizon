@@ -152,6 +152,85 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
+     * Get the moving average wait for a given job in milliseconds.
+     *
+     * @param  string  $job
+     * @return float|null
+     */
+    public function waitForJob($job)
+    {
+        return $this->waitFor('job:'.$job);
+    }
+
+    /**
+     * Get the moving average wait for a given queue in milliseconds.
+     *
+     * @param  string  $queue
+     * @return float|null
+     */
+    public function waitForQueue($queue)
+    {
+        return $this->waitFor('queue:'.$queue);
+    }
+
+    /**
+     * Get the moving average wait for a given key in milliseconds.
+     *
+     * @param  string  $key
+     * @return float|null
+     */
+    protected function waitFor($key)
+    {
+        $wait = $this->connection()->hget($key, 'wait');
+
+        return is_numeric($wait) ? (float) $wait : null;
+    }
+
+    /**
+     * Get the running totals for a given job since metrics were last cleared.
+     *
+     * @param  string  $job
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    public function totalsForJob($job)
+    {
+        return $this->totalsFor('job:'.$job);
+    }
+
+    /**
+     * Get the running totals for a given queue since metrics were last cleared.
+     *
+     * @param  string  $queue
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    public function totalsForQueue($queue)
+    {
+        return $this->totalsFor('queue:'.$queue);
+    }
+
+    /**
+     * Get the running totals for a given key.
+     *
+     * Each total is the closed windows plus the open one, read in one command so a
+     * snapshot closing the window at the same time can never count a job twice.
+     *
+     * @param  string  $key
+     * @return array{processed: int, failed: int, timed_out: int, released: int}
+     */
+    protected function totalsFor($key)
+    {
+        $counters = ['processed' => 'throughput', 'failed' => 'failed', 'timed_out' => 'timed_out', 'released' => 'released'];
+
+        $values = array_values((array) $this->connection()->hmget($key, [
+            ...array_map(fn ($name) => 'total_'.$name, array_keys($counters)), ...array_values($counters),
+        ]));
+
+        return collect(array_keys($counters))->mapWithKeys(fn ($name, $index) => [
+            $name => (int) ($values[$index] ?? 0) + (int) ($values[$index + count($counters)] ?? 0),
+        ])->all();
+    }
+
+    /**
      * Get the queue that has the longest runtime.
      *
      * @return int
@@ -193,7 +272,7 @@ class RedisMetricsRepository implements MetricsRepository
     public function incrementJob($job, $runtime)
     {
         $this->connection()->eval(LuaScripts::updateMetrics(), 2,
-            'job:'.$job, 'measured_jobs', str_replace(',', '.', (string) $runtime)
+            'job:'.$job, 'measured_jobs', str_replace(',', '.', (string) $runtime), $this->emaAlpha()
         );
     }
 
@@ -207,8 +286,51 @@ class RedisMetricsRepository implements MetricsRepository
     public function incrementQueue($queue, $runtime)
     {
         $this->connection()->eval(LuaScripts::updateMetrics(), 2,
-            'queue:'.$queue, 'measured_queues', str_replace(',', '.', (string) $runtime)
+            'queue:'.$queue, 'measured_queues', str_replace(',', '.', (string) $runtime), $this->emaAlpha()
         );
+    }
+
+    /**
+     * Record how long a job waited on its queue before a worker picked it up.
+     *
+     * @param  string  $job
+     * @param  string  $queue
+     * @param  float  $wait
+     * @return void
+     */
+    public function recordWait($job, $queue, $wait)
+    {
+        $this->connection()->eval(LuaScripts::updateWaitMetrics(), 4,
+            'job:'.$job, 'measured_jobs', 'queue:'.$queue, 'measured_queues',
+            str_replace(',', '.', (string) $wait), $this->emaAlpha()
+        );
+    }
+
+    /**
+     * Increment a counter, such as "failed" or "timed_out", for a job and its queue.
+     *
+     * @param  string  $job
+     * @param  string  $queue
+     * @param  string  $counter
+     * @return void
+     */
+    public function incrementCounter($job, $queue, $counter)
+    {
+        $this->connection()->eval(LuaScripts::incrementMetricsCounter(), 4,
+            'job:'.$job, 'measured_jobs', 'queue:'.$queue, 'measured_queues', $counter
+        );
+    }
+
+    /**
+     * Get the weight of the newest value in the moving averages.
+     *
+     * @return string
+     */
+    protected function emaAlpha()
+    {
+        $alpha = min(max((float) config('horizon.metrics.ema_alpha', 0.05), 0), 1);
+
+        return str_replace(',', '.', (string) $alpha);
     }
 
     /**
@@ -279,6 +401,9 @@ class RedisMetricsRepository implements MetricsRepository
             'snapshot:'.$key, $time = CarbonImmutable::now()->getTimestamp(), json_encode([
                 'throughput' => $data['throughput'],
                 'runtime' => $data['runtime'],
+                'wait' => $data['wait'],
+                'failed' => $data['failed'],
+                'timed_out' => $data['timed_out'],
                 'time' => $time,
             ])
         );
@@ -303,6 +428,8 @@ class RedisMetricsRepository implements MetricsRepository
                 'throughput' => $data['throughput'],
                 'runtime' => $data['runtime'],
                 'wait' => app(WaitTimeCalculator::class)->calculateFor($queue),
+                'failed' => $data['failed'],
+                'timed_out' => $data['timed_out'],
                 'time' => $time,
             ])
         );
@@ -313,28 +440,25 @@ class RedisMetricsRepository implements MetricsRepository
     }
 
     /**
-     * Get the base snapshot data for a given key.
+     * Get the base snapshot data for a given key and start a new window.
+     *
+     * The counters are added to the running totals and start over, while the moving averages carry on.
      *
      * @param  string  $key
      * @return array
      */
     protected function baseSnapshotData($key)
     {
-        $responses = $this->connection()->transaction(function ($trans) use ($key) {
-            $trans->hmget($key, ['throughput', 'runtime']);
+        $snapshot = $this->connection()->eval(LuaScripts::snapshotMetrics(), 1, $key);
 
-            $trans->del($key);
-        });
-
-        if (! is_array($responses[0])) {
-            return ['throughput' => null, 'runtime' => null];
-        }
-
-        $snapshot = array_values($responses[0]);
+        $snapshot = is_array($snapshot) ? array_values($snapshot) : [];
 
         return [
-            'throughput' => $snapshot[0],
-            'runtime' => $snapshot[1],
+            'throughput' => is_numeric($snapshot[0] ?? null) ? (int) $snapshot[0] : null,
+            'runtime' => is_numeric($snapshot[1] ?? null) ? (float) $snapshot[1] : null,
+            'wait' => is_numeric($snapshot[2] ?? null) ? (float) $snapshot[2] : null,
+            'failed' => (int) ($snapshot[3] ?? 0),
+            'timed_out' => (int) ($snapshot[4] ?? 0),
         ];
     }
 

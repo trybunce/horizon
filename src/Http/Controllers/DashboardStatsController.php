@@ -17,7 +17,11 @@ class DashboardStatsController extends Controller
      */
     public function index()
     {
+        $waits = app(WaitTimeCalculator::class)->waits();
+
         return [
+            'actualWait' => $this->longestWait($waits, 'actual'),
+            'expectedWait' => $this->longestWait($waits, 'expected'),
             'failedJobs' => app(JobRepository::class)->countRecentlyFailed(),
             'jobsPerMinute' => app(MetricsRepository::class)->jobsProcessedPerMinute(),
             'pausedMasters' => $this->totalPausedMasters(),
@@ -32,6 +36,22 @@ class DashboardStatsController extends Controller
             'status' => $this->currentStatus(),
             'wait' => collect(app(WaitTimeCalculator::class)->calculate())->take(1),
         ];
+    }
+
+    /**
+     * Get the queue with the longest wait of the given type.
+     *
+     * @param  array  $waits
+     * @param  string  $type
+     * @return \Illuminate\Support\Collection
+     */
+    protected function longestWait(array $waits, $type)
+    {
+        return collect($waits)
+            ->map(fn ($wait) => $wait[$type])
+            ->reject(fn ($wait) => is_null($wait))
+            ->sortDesc()
+            ->take(1);
     }
 
     /**

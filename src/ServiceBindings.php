@@ -27,6 +27,7 @@ trait ServiceBindings
         Contracts\ProcessRepository::class => Repositories\RedisProcessRepository::class,
         Contracts\SupervisorRepository::class => Repositories\RedisSupervisorRepository::class,
         Contracts\TagRepository::class => Repositories\RedisTagRepository::class,
+        Contracts\TrendRepository::class => Repositories\RedisTrendRepository::class,
         Contracts\WorkloadRepository::class => Repositories\RedisWorkloadRepository::class,
 
         // Notifications...

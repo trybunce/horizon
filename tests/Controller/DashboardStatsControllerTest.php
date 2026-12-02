@@ -49,6 +49,11 @@ class DashboardStatsControllerTest extends ControllerTest
             'first' => 20,
             'second' => 10,
         ]);
+        $wait->shouldReceive('waits')->andReturn([
+            'redis:first' => ['actual' => 30.5, 'expected' => 2.0],
+            'redis:second' => ['actual' => 45.0, 'expected' => null],
+            'redis:third' => ['actual' => null, 'expected' => 1.0],
+        ]);
         $this->app->instance(WaitTimeCalculator::class, $wait);
 
         $response = $this->actingAs(new Fakes\User)
@@ -68,6 +73,9 @@ class DashboardStatsControllerTest extends ControllerTest
                 'recentJobs' => 60,
             ],
         ]);
+
+        $this->assertSame(['redis:second' => 45], $response->json('actualWait'));
+        $this->assertSame(['redis:first' => 2], $response->json('expectedWait'));
     }
 
     public function test_paused_status_is_reflected_if_all_master_supervisors_are_paused()

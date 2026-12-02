@@ -22,11 +22,13 @@ trait EventMap
         Events\JobReserved::class => [
             Listeners\MarkJobAsReserved::class,
             Listeners\StartTimingJob::class,
+            Listeners\UpdateJobMetrics::class.'@reserved',
             Listeners\LogJobLifecycle::class.'@reserved',
         ],
 
         Events\JobReleased::class => [
             Listeners\MarkJobAsReleased::class,
+            Listeners\UpdateJobMetrics::class.'@released',
             Listeners\LogJobLifecycle::class.'@released',
         ],
 
@@ -48,6 +50,7 @@ trait EventMap
 
         \Illuminate\Queue\Events\JobTimedOut::class => [
             Listeners\RecordAttemptException::class.'@timedOut',
+            Listeners\UpdateJobMetrics::class.'@timedOut',
             Listeners\LogJobLifecycle::class.'@timedOut',
         ],
 
@@ -67,6 +70,8 @@ trait EventMap
         Events\JobFailed::class => [
             Listeners\MarkJobAsFailed::class,
             Listeners\StoreTagsForFailedJob::class,
+            Listeners\UpdateJobMetrics::class.'@failed',
+            Listeners\RecordTrends::class.'@failed',
             Listeners\LogJobLifecycle::class.'@failed',
         ],
 
@@ -76,6 +81,7 @@ trait EventMap
             Listeners\TrimMonitoredJobs::class,
             Listeners\ExpireSupervisors::class,
             Listeners\MonitorMasterSupervisorMemory::class,
+            Listeners\RecordTrends::class,
         ],
 
         Events\SupervisorLooped::class => [

@@ -69,7 +69,8 @@ class MetricsTest extends IntegrationTest
         $this->work();
         $this->work();
 
-        $this->assertSame(1.5, resolve(MetricsRepository::class)->runtimeForJob(Jobs\BasicJob::class));
+        // The runtime is a moving average: 0.05 * 2 + 0.95 * 1...
+        $this->assertSame(1.05, resolve(MetricsRepository::class)->runtimeForJob(Jobs\BasicJob::class));
     }
 
     public function test_average_runtime_is_stored_per_queue_in_milliseconds()
@@ -85,7 +86,8 @@ class MetricsTest extends IntegrationTest
         $this->work();
         $this->work();
 
-        $this->assertSame(1.5, resolve(MetricsRepository::class)->runtimeForQueue('default'));
+        // The runtime is a moving average: 0.05 * 2 + 0.95 * 1...
+        $this->assertSame(1.05, resolve(MetricsRepository::class)->runtimeForQueue('default'));
     }
 
     public function test_list_of_all_jobs_with_metric_information_is_maintained()
@@ -104,6 +106,12 @@ class MetricsTest extends IntegrationTest
 
     public function test_snapshot_of_metrics_performance_can_be_stored()
     {
+        // Give each job half the weight in the moving averages...
+        config(['horizon.metrics.ema_alpha' => 0.5]);
+
+        // Freeze the clock before the jobs are pushed so their measured wait is zero...
+        CarbonImmutable::setTestNow(CarbonImmutable::now()->subSecond());
+
         $stopwatch = Mockery::mock(Stopwatch::class);
         $stopwatch->shouldReceive('start');
         $stopwatch->shouldReceive('check')->andReturn(1, 2, 3);
@@ -133,11 +141,17 @@ class MetricsTest extends IntegrationTest
             (object) [
                 'throughput' => 2,
                 'runtime' => 1.5,
+                'wait' => 0,
+                'failed' => 0,
+                'timed_out' => 0,
                 'time' => $firstTimestamp->getTimestamp(),
             ],
             (object) [
                 'throughput' => 1,
-                'runtime' => 3,
+                'runtime' => 2.25,
+                'wait' => 0,
+                'failed' => 0,
+                'timed_out' => 0,
                 'time' => CarbonImmutable::now()->getTimestamp(),
             ],
         ], $snapshots);
@@ -149,12 +163,16 @@ class MetricsTest extends IntegrationTest
                 'throughput' => 2,
                 'runtime' => 1.5,
                 'wait' => 0,
+                'failed' => 0,
+                'timed_out' => 0,
                 'time' => $firstTimestamp->getTimestamp(),
             ],
             (object) [
                 'throughput' => 1,
-                'runtime' => 3,
+                'runtime' => 2.25,
                 'wait' => 0,
+                'failed' => 0,
+                'timed_out' => 0,
                 'time' => CarbonImmutable::now()->getTimestamp(),
             ],
         ], $snapshots);
@@ -223,7 +241,7 @@ class MetricsTest extends IntegrationTest
         $connection = Mockery::mock();
         $connection->shouldReceive('smembers')->with('measured_jobs')->andReturn(['job:Foo']);
         $connection->shouldReceive('smembers')->with('measured_queues')->andReturn([]);
-        $connection->shouldReceive('transaction')->andReturn([null, 0]);
+        $connection->shouldReceive('eval')->andReturn(null);
         $connection->shouldReceive('zadd');
         $connection->shouldReceive('zremrangebyrank');
         $connection->shouldReceive('set');

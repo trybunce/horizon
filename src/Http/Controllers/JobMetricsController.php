@@ -46,8 +46,12 @@ class JobMetricsController extends Controller
     {
         return collect($this->metrics->snapshotsForJob($id))
             ->map(function ($record) {
-                $record->runtime = round($record->runtime / 1000, 3);
+                $record->runtime = is_numeric($record->runtime ?? null) ? round($record->runtime / 1000, 3) : null;
                 $record->throughput = (int) $record->throughput;
+
+                if (property_exists($record, 'wait')) {
+                    $record->wait = is_numeric($record->wait) ? round($record->wait / 1000, 3) : null;
+                }
 
                 return $record;
             });

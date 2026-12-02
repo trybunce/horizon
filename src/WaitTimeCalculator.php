@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Support\Str;
 use Laravel\Horizon\Contracts\MetricsRepository;
@@ -81,6 +82,76 @@ class WaitTimeCalculator
             ->sort()
             ->reverse()
             ->all();
+    }
+
+    /**
+     * Get the actual and expected wait in seconds of each queue being worked.
+     *
+     * Queues worked together, such as "high,low", are listed one by one.
+     *
+     * @return array<string, array{actual: float|null, expected: float|null}>
+     */
+    public function waits()
+    {
+        return $this->queueNames(collect($this->supervisors->all()))
+            ->flatMap(function ($queue) {
+                [$connection, $queueNames] = explode(':', $queue, 2);
+
+                return collect(explode(',', $queueNames))->map(fn ($queueName) => $connection.':'.$queueName);
+            })
+            ->unique()
+            ->mapWithKeys(function ($queue) {
+                [$connection, $queueName] = explode(':', $queue, 2);
+
+                return [$queue => [
+                    'actual' => $this->actualWaitFor($connection, $queueName),
+                    'expected' => $this->expectedWaitFor($queueName),
+                ]];
+            })
+            ->all();
+    }
+
+    /**
+     * Get how long the oldest ready job of a queue has been waiting, in seconds.
+     *
+     * An empty queue has no wait, while a job Horizon did not push has an unknown one.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @return float|null
+     */
+    public function actualWaitFor($connection, $queue)
+    {
+        $connection = $this->queue->connection($connection);
+
+        if (! method_exists($connection, 'oldestReadyJob')) {
+            return null;
+        }
+
+        if (is_null($payload = $connection->oldestReadyJob($queue))) {
+            return 0.0;
+        }
+
+        if (is_null($availableAt = (new JobPayload($payload))->availableAt())) {
+            return null;
+        }
+
+        return round(max(CarbonImmutable::now()->getPreciseTimestamp(3) / 1000 - $availableAt, 0), 3);
+    }
+
+    /**
+     * Get how long jobs on a queue usually wait before they are reserved, in seconds.
+     *
+     * @param  string  $queue
+     * @return float|null
+     */
+    public function expectedWaitFor($queue)
+    {
+        if (! method_exists($this->metrics, 'waitForQueue') || is_null($wait = $this->metrics->waitForQueue($queue))) {
+            return null;
+        }
+
+        return round($wait / 1000, 3);
     }
 
     /**

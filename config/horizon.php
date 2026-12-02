@@ -174,6 +174,10 @@ return [
     | the metrics graph. This will get used in combination with Horizon's
     | `horizon:snapshot` schedule to define how long to retain metrics.
     |
+    | Runtime and wait are moving averages: each job moves them by "alpha"
+    | (0 to 1) toward its own value. The snapshot lock is held in seconds
+    | (less 30) so only one server stores each scheduled snapshot.
+    |
     */
 
     'metrics' => [
@@ -181,6 +185,24 @@ return [
             'job' => 24,
             'queue' => 24,
         ],
+        'ema_alpha' => 0.05,
+        'snapshot_lock' => 300,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Trends
+    |--------------------------------------------------------------------------
+    |
+    | Horizon samples the length and actual wait of each queue once in every
+    | interval (in minutes) and counts the failures of the same intervals.
+    | The trends are kept for the retention period (in hours) and pruned.
+    |
+    */
+
+    'trends' => [
+        'interval' => 15,
+        'retention' => 24,
     ],
 
     /*

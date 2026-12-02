@@ -46,7 +46,7 @@ class QueueMetricsController extends Controller
     {
         return collect($this->metrics->snapshotsForQueue($id))
             ->map(function ($record) {
-                $record->runtime = round($record->runtime / 1000, 3);
+                $record->runtime = is_numeric($record->runtime ?? null) ? round($record->runtime / 1000, 3) : null;
                 $record->throughput = (int) $record->throughput;
 
                 return $record;
