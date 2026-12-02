@@ -45,8 +45,10 @@ class ClearCommand extends Command
         $connection = $this->argument('connection')
             ?: Arr::first($this->laravel['config']->get('horizon.defaults'))['connection'] ?? 'redis';
 
+        $queue = $this->getQueue($connection);
+
         if (method_exists($jobRepository, 'purge')) {
-            $jobRepository->purge($queue = $this->getQueue($connection));
+            $jobRepository->purge($queue);
         }
 
         $count = $manager->connection($connection)->clear($queue);
