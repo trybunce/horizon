@@ -56,6 +56,8 @@ class ForgetFailedCommand extends Command
 
         if (! $this->argument('id')) {
             $this->components->error('No failed job ID provided.');
+
+            return 1;
         }
 
         $repository->deleteFailed($this->argument('id'));
