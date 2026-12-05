@@ -1,0 +1,97 @@
+<?php
+
+namespace Laravel\Horizon\Tests\Controller;
+
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Tests\ControllerTest;
+use Laravel\Horizon\Tests\Feature\Jobs\DeclinedChargeJob;
+use Laravel\Horizon\Tests\Feature\Jobs\FailingJob;
+
+class FailedJobExportControllerTest extends ControllerTest
+{
+    public function test_failed_jobs_are_exported_newest_first_as_csv_with_masked_arguments_and_without_payloads()
+    {
+        $declined = $this->failJob(new DeclinedChargeJob(1));
+        $failing = $this->failJob(new FailingJob);
+
+        $response = $this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export')->assertOk();
+
+        $this->assertStringStartsWith('text/csv', $response->headers->get('Content-Type'));
+        $this->assertStringStartsWith('attachment; filename=failed-jobs-', $response->headers->get('Content-Disposition'));
+
+        $content = $response->streamedContent();
+        $rows = $this->csv($content);
+
+        $this->assertSame(['id', 'job', 'queue', 'connection', 'failed_at', 'exception', 'message', 'arguments', 'fingerprint'], array_shift($rows));
+        $this->assertSame([$failing, $declined], array_column($rows, 0));
+
+        $failedAt = Redis::connection('horizon')->hget($declined, 'failed_at');
+
+        $this->assertSame([
+            $declined,
+            DeclinedChargeJob::class,
+            'default',
+            'redis',
+            date('Y-m-d\TH:i:s', (int) $failedAt).'+00:00',
+            'RuntimeException',
+            'Card for invoice 1 was declined',
+            '{"invoice":1,"apiToken":"[hidden]"}',
+            Redis::connection('horizon')->hget($declined, 'fingerprint'),
+        ], $rows[1]);
+
+        $this->assertStringNotContainsString('tok_live_secret', $content);
+        $this->assertStringNotContainsString('"command"', $content);
+    }
+
+    public function test_jobs_failed_while_failure_groups_were_off_have_their_exception_read_from_the_stored_exception()
+    {
+        config(['horizon.failure_groups.enabled' => false]);
+
+        $id = $this->failJob(new DeclinedChargeJob(1));
+
+        $rows = $this->csv($this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export')->assertOk()->streamedContent());
+
+        $this->assertSame([$id, 'RuntimeException', 'Card for invoice 1 was declined', ''], [$rows[1][0], $rows[1][5], $rows[1][6], $rows[1][8]]);
+    }
+
+    public function test_the_export_is_limited()
+    {
+        foreach (range(1, 3) as $invoice) {
+            $this->failJob(new DeclinedChargeJob($invoice));
+        }
+
+        $rows = $this->csv($this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export?limit=2')->assertOk()->streamedContent());
+
+        $this->assertCount(3, $rows);
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/jobs/failed/export?limit=50001')->assertStatus(422);
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/jobs/failed/export?limit=0')->assertStatus(422);
+    }
+
+    /**
+     * Push the given job onto the default queue and run it until it fails.
+     *
+     * @param  mixed  $job
+     * @return string
+     */
+    protected function failJob($job)
+    {
+        $id = Queue::push($job);
+
+        $this->work();
+
+        return $id;
+    }
+
+    /**
+     * Parse the given CSV content into rows.
+     *
+     * @param  string  $content
+     * @return array<int, array<int, string>>
+     */
+    protected function csv($content)
+    {
+        return array_map(fn ($line) => str_getcsv($line, ',', '"', ''), array_filter(explode("\n", trim($content))));
+    }
+}

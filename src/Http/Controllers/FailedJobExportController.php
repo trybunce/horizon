@@ -1,0 +1,155 @@
+<?php
+
+namespace Laravel\Horizon\Http\Controllers;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Laravel\Horizon\Contracts\FailureGroupRepository;
+use Laravel\Horizon\Contracts\JobRepository;
+
+class FailedJobExportController extends Controller
+{
+    /**
+     * The number of jobs exported when no limit is given.
+     *
+     * @var int
+     */
+    const DEFAULT_LIMIT = 1000;
+
+    /**
+     * The largest number of jobs that may be exported at once.
+     *
+     * @var int
+     */
+    const MAX_LIMIT = 50000;
+
+    /**
+     * The columns of the export.
+     *
+     * @var array<int, string>
+     */
+    const COLUMNS = ['id', 'job', 'queue', 'connection', 'failed_at', 'exception', 'message', 'arguments', 'fingerprint'];
+
+    /**
+     * The job repository implementation.
+     *
+     * @var \Laravel\Horizon\Contracts\JobRepository
+     */
+    public $jobs;
+
+    /**
+     * The failure group repository implementation.
+     *
+     * @var \Laravel\Horizon\Contracts\FailureGroupRepository
+     */
+    public $groups;
+
+    /**
+     * Create a new controller instance.
+     *
+     * @param  \Laravel\Horizon\Contracts\JobRepository  $jobs
+     * @param  \Laravel\Horizon\Contracts\FailureGroupRepository  $groups
+     * @return void
+     */
+    public function __construct(JobRepository $jobs, FailureGroupRepository $groups)
+    {
+        parent::__construct();
+
+        $this->jobs = $jobs;
+        $this->groups = $groups;
+    }
+
+    /**
+     * Stream the failed jobs, newest first, as a CSV file.
+     *
+     * The raw payload is never exported, only the arguments captured and masked at dispatch.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @return \Symfony\Component\HttpFoundation\StreamedResponse
+     */
+    public function index(Request $request)
+    {
+        $validated = $request->validate([
+            'limit' => ['nullable', 'integer', 'min:1', 'max:'.static::MAX_LIMIT],
+        ]);
+
+        $rows = $this->rows((int) ($validated['limit'] ?? static::DEFAULT_LIMIT));
+
+        return response()->streamDownload(function () use ($rows) {
+            $output = fopen('php://output', 'w');
+
+            fputcsv($output, static::COLUMNS, ',', '"', '');
+
+            foreach ($rows as $row) {
+                $row['arguments'] = is_null($row['arguments']) ? '' : json_encode($row['arguments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+                fputcsv($output, array_values($row), ',', '"', '');
+            }
+
+            fclose($output);
+        }, 'failed-jobs-'.CarbonImmutable::now()->format('Y-m-d-His').'.csv', [
+            'Content-Type' => 'text/csv; charset=utf-8',
+        ]);
+    }
+
+    /**
+     * Get the rows of the failed jobs to export, newest first.
+     *
+     * @param  int  $limit
+     * @return \Generator<int, array>
+     */
+    protected function rows($limit)
+    {
+        $exported = 0;
+        $total = $this->jobs->totalFailed();
+
+        // The failed job list may hold jobs that expired, so every page moves on by a full page...
+        for ($offset = 0; $offset < $total && $exported < $limit; $offset += 50) {
+            $jobs = $this->jobs->getFailed($offset - 1)->all();
+
+            $failures = $this->groups->failures(array_map(fn ($job) => $job->id, $jobs));
+
+            foreach ($jobs as $job) {
+                yield $this->row($job, $failures[$job->id]);
+
+                if (++$exported >= $limit) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Get the exported row of the given failed job.
+     *
+     * Jobs that failed while failure groups were off have no fingerprint, so their exception's class
+     * and message are read from the first line of the stored exception.
+     *
+     * @param  object  $job
+     * @param  array{fingerprint: string|null, exception: string|null, message: string|null}  $failure
+     * @return array
+     */
+    protected function row($job, array $failure)
+    {
+        if (is_null($failure['exception'])) {
+            preg_match('/^([\w\\\\]+)(?:: (.*?))? in \S+:\d+$/', strtok((string) $job->exception, "\n") ?: '', $matches);
+
+            $failure['exception'] = $matches[1] ?? null;
+            $failure['message'] = $matches[2] ?? null;
+        }
+
+        return [
+            'id' => $job->id,
+            'job' => $job->name,
+            'queue' => $job->queue,
+            'connection' => $job->connection,
+            'failed_at' => is_numeric($job->failed_at)
+                ? CarbonImmutable::createFromTimestamp((float) $job->failed_at, 'UTC')->toIso8601String()
+                : null,
+            'exception' => $failure['exception'],
+            'message' => $failure['message'],
+            'arguments' => json_decode($job->arguments ?? 'null', true),
+            'fingerprint' => $failure['fingerprint'],
+        ];
+    }
+}

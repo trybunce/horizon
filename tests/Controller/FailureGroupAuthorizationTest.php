@@ -29,4 +29,9 @@ class FailureGroupAuthorizationTest extends ControllerTest
         $this->actingAs(new Fakes\User)->postJson($group.'/resolve')->assertForbidden();
         $this->actingAs(new Fakes\User)->deleteJson($group.'/resolve')->assertForbidden();
     }
+
+    public function test_failed_jobs_can_not_be_exported_without_access_to_horizon()
+    {
+        $this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export')->assertForbidden();
+    }
 }

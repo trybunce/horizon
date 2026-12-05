@@ -85,6 +85,7 @@ Route::prefix('api')->group(function () {
     Route::get('/jobs/completed', 'CompletedJobsController@index')->name('horizon.completed-jobs.index');
     Route::get('/jobs/silenced', 'SilencedJobsController@index')->name('horizon.silenced-jobs.index');
     Route::get('/jobs/failed', 'FailedJobsController@index')->name('horizon.failed-jobs.index');
+    Route::get('/jobs/failed/export', 'FailedJobExportController@index')->name('horizon.failed-jobs.export');
     Route::get('/jobs/failed/{id}', 'FailedJobsController@show')->name('horizon.failed-jobs.show');
 
     // Failure Group Routes...

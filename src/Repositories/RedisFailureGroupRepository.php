@@ -235,6 +235,36 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Get the fingerprint and the exception's class and message kept with each of the given failed jobs.
+     *
+     * @param  array<int, string>  $ids
+     * @return array<string, array{fingerprint: string|null, exception: string|null, message: string|null}>
+     */
+    public function failures(array $ids)
+    {
+        $ids = array_values($ids);
+
+        $results = array_values($this->pipeline(function ($pipe) use ($ids) {
+            foreach ($ids as $id) {
+                $pipe->hmget($id, ['fingerprint', 'exception_class', 'exception_message']);
+            }
+        }));
+
+        $failures = [];
+
+        foreach ($ids as $index => $id) {
+            [$fingerprint, $exception, $message] = array_map(
+                fn ($value) => is_string($value) ? $value : null,
+                array_pad(array_values((array) ($results[$index] ?? [])), 3, null)
+            );
+
+            $failures[$id] = ['fingerprint' => $fingerprint, 'exception' => $exception, 'message' => $message];
+        }
+
+        return $failures;
+    }
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint

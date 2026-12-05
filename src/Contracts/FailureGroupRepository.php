@@ -58,6 +58,14 @@ interface FailureGroupRepository
     public function countJobs($fingerprint, $since = null, $until = null);
 
     /**
+     * Get the fingerprint and the exception's class and message kept with each of the given failed jobs.
+     *
+     * @param  array<int, string>  $ids
+     * @return array<string, array{fingerprint: string|null, exception: string|null, message: string|null}>
+     */
+    public function failures(array $ids);
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint
