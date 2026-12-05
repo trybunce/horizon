@@ -48,6 +48,17 @@ class FailureFingerprintTest extends IntegrationTest
             'hex string with 0x' => ['Bad pointer 0x7ffd', 'Bad pointer {hex}'],
             'short hex string' => ['Commit 3f9a2b7 not found', 'Commit 3f9a2b7 not found'],
             'word of hex letters' => ['Fallback to deadbeefcafe', 'Fallback to deadbeefcafe'],
+            'url' => ['GET https://api.stripe.com/v1/charges/ch_3f9a2b7c1d?expand=1 was refused', 'GET {url} was refused'],
+            'url in parentheses' => ['Timed out (redis://cache.internal:6379/0)', 'Timed out ({url})'],
+            'url with credentials' => ['Refused mysql://forge:secret@db.internal/app', 'Refused {url}'],
+            'email' => ['User ada.lovelace+test@example.co.uk is banned', 'User {email} is banned'],
+            'ipv4' => ['Connection to 10.0.12.7 refused', 'Connection to {ip} refused'],
+            'ipv4 with port' => ['Connection to 127.0.0.1:6379 refused', 'Connection to {ip} refused'],
+            'ipv6' => ['Blocked 2001:db8::ff00:42:8329 and fe80::1', 'Blocked {ip} and {ip}'],
+            'full ipv6' => ['Blocked 2001:0db8:85a3:0000:0000:8a2e:0370:7334', 'Blocked {ip}'],
+            'loopback ipv6' => ['Listening on ::1', 'Listening on {ip}'],
+            'static method is no ipv6' => ['Call to undefined method App\\Models\\Feed::add()', 'Call to undefined method App\\Models\\Feed::add()'],
+            'time is no ipv6' => ['Expired at 10:30:00', 'Expired at 10:30:00'],
         ];
     }
 

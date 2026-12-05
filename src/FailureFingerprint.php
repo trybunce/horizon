@@ -19,7 +19,13 @@ class FailureFingerprint
      * @var array<string, string>
      */
     public static $normalizers = [
+        // URLs go first, so their hosts, paths and numbers are not replaced on their own...
+        '~\b[a-z][a-z0-9+.\-]*://[^\s\'"<>()\[\]{}]+~i' => '{url}',
+        '/\b[a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,}\b/i' => '{email}',
         '/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i' => '{uuid}',
+        '/(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?![\w.])/' => '{ip}',
+        // IPv6 addresses have a digit and either "::" or at least three colons, unlike "Model::find"...
+        '/(?<![\w:])(?=[0-9a-f:]*\d)(?:(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}|(?=[0-9a-f:]*::)[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7})(?![\w:])/i' => '{ip}',
         '/\b0x[0-9a-f]+\b/i' => '{hex}',
         // Hex strings have a digit and a letter, so plain words and numbers are left alone...
         '/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b/i' => '{hex}',
