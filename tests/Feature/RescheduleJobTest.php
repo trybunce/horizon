@@ -62,6 +62,31 @@ class RescheduleJobTest extends IntegrationTest
         $this->assertGreaterThan(30 * 86400, Redis::connection('horizon')->ttl($id));
     }
 
+    public function test_a_job_rescheduled_to_a_past_time_runs_now()
+    {
+        $id = Queue::later(600, new Jobs\BasicJob);
+
+        $this->assertSame(JobRescheduler::PERFORMED, app(JobRescheduler::class)->reschedule($id, time() - 60));
+
+        $job = app(JobRepository::class)->getJobs([$id])->first();
+
+        $this->assertSame([], $this->delayed());
+        $this->assertSame(1, Redis::connection()->llen('queues:default:notify'));
+        $this->assertSame($id, Queue::connection('redis')->pop('default')->getJobId());
+        $this->assertSame('0', $job->delay);
+        $this->assertSame(0, app(JobRepository::class)->countDelayed());
+    }
+
+    public function test_a_job_that_left_the_delayed_queue_does_not_run_now()
+    {
+        $id = Queue::later(600, new Jobs\BasicJob);
+
+        Redis::connection()->del('queues:default:delayed');
+
+        $this->assertSame(JobRescheduler::NO_LONGER_DELAYED, app(JobRescheduler::class)->reschedule($id, time() - 60));
+        $this->assertSame(0, Redis::connection()->llen('queues:default'));
+    }
+
     public function test_unknown_jobs_can_not_be_rescheduled()
     {
         $this->assertSame(JobRescheduler::MISSING, app(JobRescheduler::class)->reschedule('missing', time() + 60));
