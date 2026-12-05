@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Repositories;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Laravel\Horizon\Contracts\PayloadSizeRepository;
 use Laravel\Horizon\LuaScripts;
+use Laravel\Horizon\PayloadSizes;
 
 class RedisPayloadSizeRepository implements PayloadSizeRepository
 {
@@ -48,6 +49,7 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
         $arguments = [
             ($this->bucketsKept() + 1) * $this->interval(),
             (int) $bytes,
+            PayloadSizes::sizeClass($bytes),
             $this->subject(['job', (string) $job]),
             $this->subject(['queue', (string) $connection, (string) $queue]),
         ];
@@ -63,8 +65,9 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
     /**
      * Get the sizes of the payloads pushed over the trends window, per job class and per queue.
      *
-     * Each row holds the number of payloads, their total, average and largest size in bytes.
-     * Job classes and queues are listed with the largest payload first.
+     * Each row holds the number of payloads, their total, average and largest size in bytes,
+     * and the number of payloads in each size class of the histogram, smallest first. Job
+     * classes and queues are listed with the largest payload first.
      *
      * @return array{jobs: array<int, array>, queues: array<int, array>}
      */
@@ -104,6 +107,9 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
                 'bytes' => (int) ($totals['bytes'] ?? 0),
                 'average' => (int) round(($totals['bytes'] ?? 0) / $count),
                 'max' => (int) ($totals['max'] ?? 0),
+                'histogram' => array_map(
+                    fn ($index) => (int) ($totals['h'.$index] ?? 0), array_keys(array_values(PayloadSizes::CLASSES))
+                ),
             ];
 
             match ($subject[0] ?? null) {

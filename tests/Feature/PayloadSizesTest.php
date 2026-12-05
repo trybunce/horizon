@@ -49,14 +49,25 @@ class PayloadSizesTest extends IntegrationTest
         $sizes = resolve(PayloadSizeRepository::class)->sizes();
 
         $this->assertSame([
-            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large],
-            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic],
+            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large, 'histogram' => [1, 1, 0, 0, 0]],
+            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic, 'histogram' => [1, 0, 0, 0, 0]],
         ], $sizes['jobs']);
 
         $this->assertSame([
-            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large],
-            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small],
+            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large, 'histogram' => [1, 1, 0, 0, 0]],
+            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small, 'histogram' => [1, 0, 0, 0, 0]],
         ], $sizes['queues']);
+    }
+
+    public function test_payloads_are_counted_in_their_size_class()
+    {
+        foreach ([50, 5000, 50000, 500000, 1100000] as $length) {
+            Queue::push(new Jobs\JobWithArguments(str_repeat('a', $length), 1, 'secret'));
+        }
+
+        Queue::push(new Jobs\JobWithArguments(str_repeat('a', 600000), 1, 'secret'));
+
+        $this->assertSame([1, 1, 1, 2, 1], resolve(PayloadSizeRepository::class)->sizes()['jobs'][0]['histogram']);
     }
 
     public function test_delayed_front_of_queue_and_raw_pushes_are_recorded()
