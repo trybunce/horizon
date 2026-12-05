@@ -85,7 +85,17 @@ Route::prefix('api')->group(function () {
     Route::get('/jobs/completed', 'CompletedJobsController@index')->name('horizon.completed-jobs.index');
     Route::get('/jobs/silenced', 'SilencedJobsController@index')->name('horizon.silenced-jobs.index');
     Route::get('/jobs/failed', 'FailedJobsController@index')->name('horizon.failed-jobs.index');
+    Route::get('/jobs/failed/export', 'FailedJobExportController@index')->name('horizon.failed-jobs.export');
     Route::get('/jobs/failed/{id}', 'FailedJobsController@show')->name('horizon.failed-jobs.show');
+
+    // Failure Group Routes...
+    Route::get('/failure-groups', 'FailureGroupsController@index')->name('horizon.failure-groups.index');
+    Route::get('/failure-groups/{fingerprint}', 'FailureGroupsController@show')->name('horizon.failure-groups.show');
+    Route::post('/failure-groups/{fingerprint}/retry', 'FailureGroupsController@retry')->name('horizon.failure-groups.retry');
+    Route::delete('/failure-groups/{fingerprint}', 'FailureGroupsController@destroy')->name('horizon.failure-groups.destroy');
+    Route::post('/failure-groups/{fingerprint}/resolve', 'FailureGroupsController@resolve')->name('horizon.failure-groups.resolve');
+    Route::delete('/failure-groups/{fingerprint}/resolve', 'FailureGroupsController@reopen')->name('horizon.failure-groups.reopen');
+
     Route::post('/jobs/retry', 'RetryController@storeMany')->name('horizon.retry-jobs.store-many');
     Route::post('/jobs/retry/{id}', 'RetryController@store')->name('horizon.retry-jobs.show');
     Route::post('/jobs/perform', 'PerformJobsController@storeMany')->name('horizon.perform-jobs.store-many');

@@ -31,6 +31,7 @@ trait ServiceBindings
         Stopwatch::class,
 
         // Repository services...
+        Contracts\FailureGroupRepository::class => Repositories\RedisFailureGroupRepository::class,
         Contracts\InsightsRepository::class => Repositories\RedisInsightsRepository::class,
         Contracts\JobRepository::class => Repositories\RedisJobRepository::class,
         Contracts\MasterSupervisorRepository::class => Repositories\RedisMasterSupervisorRepository::class,

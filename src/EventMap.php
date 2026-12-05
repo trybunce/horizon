@@ -89,6 +89,7 @@ trait EventMap
             Listeners\UpdateJobMetrics::class.'@failed',
             Listeners\RecordTrends::class.'@failed',
             Listeners\LogJobLifecycle::class.'@failed',
+            Listeners\RecordFailureGroup::class,
         ],
 
         \Illuminate\Console\Events\CommandStarting::class => [

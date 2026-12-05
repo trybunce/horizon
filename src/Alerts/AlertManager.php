@@ -24,6 +24,7 @@ class AlertManager
         Checks\QueueNotDraining::class,
         Checks\QueuePaused::class,
         Checks\FailureRate::class,
+        Checks\FailureGroupNew::class,
         Checks\Misconfiguration::class,
         Checks\UnservedQueue::class,
         Checks\SupervisorOutOfMemory::class,

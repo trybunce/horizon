@@ -180,6 +180,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Failure Groups
+    |--------------------------------------------------------------------------
+    |
+    | Horizon groups failed jobs that fail the same way: the same job and
+    | exception class, the same message once IDs, numbers, emails, paths
+    | and the like are replaced, thrown from the same line of your code.
+    | Add patterns to replace more of the message; they run in order
+    | after the built-in ones, e.g. '/order #\w+/i' => 'order #{id}'.
+    | Disable this to stop grouping failures; the groups expire later.
+    |
+    | Beyond "max_groups" groups, the least recently seen ones are dropped
+    | first, though their failed jobs are kept. Use zero for no limit.
+    |
+    */
+
+    'failure_groups' => [
+        'enabled' => env('HORIZON_FAILURE_GROUPS', true),
+        'normalizers' => [
+            // '/order #\w+/i' => 'order #{id}',
+        ],
+        'max_groups' => 5000,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Stopped Job Expiration
     |--------------------------------------------------------------------------
     |
@@ -419,6 +444,7 @@ return [
                 'queues' => [],
                 'jobs' => [],
             ],
+            'failure_group_new' => ['enabled' => true, 'window' => 600, 'ignore' => []],
             'misconfiguration' => ['enabled' => true, 'cooldown' => 86400],
             'unserved_queue' => ['enabled' => true, 'for' => 300, 'ignore' => []],
             'supervisor_out_of_memory' => ['enabled' => true],

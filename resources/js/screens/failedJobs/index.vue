@@ -1,5 +1,12 @@
 <script type="text/ecmascript-6">
+    import FailedTabs from './tabs.vue';
+
     export default {
+        components: {
+            'failed-tabs': FailedTabs,
+        },
+
+
         /**
          * The component's data.
          */
@@ -333,6 +340,8 @@
                     </div>
                 </div>
             </div>
+
+            <failed-tabs />
 
             <div v-if="!ready" class="d-flex align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="icon spin me-2 fill-text-color">
