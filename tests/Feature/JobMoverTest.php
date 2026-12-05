@@ -63,6 +63,50 @@ class JobMoverTest extends IntegrationTest
         $this->assertSame($ids, $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
     }
 
+    public function test_only_the_given_jobs_are_moved()
+    {
+        $first = Queue::push(new Jobs\BasicJob);
+        $second = Queue::push(new Jobs\BasicJob);
+        $third = Queue::push(new Jobs\BasicJob);
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+        $elsewhere = Queue::push(new Jobs\BasicJob, '', 'other');
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', [
+            'source' => 'both', 'ids' => [$third, $first, $delayed, $elsewhere, 'missing', $first],
+        ]);
+
+        $this->assertSame(['moved' => 3, 'skipped' => 2, 'dry_run' => false], $result);
+        $this->assertSame([$third, $first], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+        $this->assertSame([$delayed], $this->ids(Redis::connection()->zrange('queues:low:delayed', 0, -1)));
+        $this->assertSame([$second], $this->ids(Redis::connection()->lrange('queues:default', 0, -1)));
+        $this->assertSame(1, Redis::connection()->llen('queues:other'));
+    }
+
+    public function test_the_given_jobs_are_only_moved_from_the_given_source_up_to_the_limit()
+    {
+        $first = Queue::push(new Jobs\BasicJob);
+        $second = Queue::push(new Jobs\BasicJob);
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['ids' => [$first, $second, $delayed], 'limit' => 1]);
+
+        $this->assertSame(['moved' => 1, 'skipped' => 2, 'dry_run' => false], $result);
+        $this->assertSame([$first], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+        $this->assertSame(1, Redis::connection()->zcard('queues:default:delayed'));
+    }
+
+    public function test_given_jobs_that_left_the_queue_are_skipped()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+
+        Redis::connection()->del('queues:default');
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both', 'ids' => [$id]]);
+
+        $this->assertSame(['moved' => 0, 'skipped' => 1, 'dry_run' => false], $result);
+        $this->assertSame(0, Redis::connection()->llen('queues:low'));
+    }
+
     public function test_each_moved_chunk_is_announced()
     {
         config(['horizon.move.chunk' => 2]);
