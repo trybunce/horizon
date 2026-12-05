@@ -26,6 +26,13 @@ class JobMover
     const MAX_LIMIT = 10000;
 
     /**
+     * The most given payloads moved off a ready list by a single Redis call, as finding each one scans the list.
+     *
+     * @var int
+     */
+    const READY_PAYLOAD_CHUNK = 50;
+
+    /**
      * The number of jobs a dry run shows.
      *
      * @var int
@@ -105,11 +112,16 @@ class JobMover
         }
 
         if (! is_null($ids)) {
-            $payloads = $this->waitingPayloads($ids, $source->getConnectionName(), $from);
+            $selected = $moved = 0;
 
-            $moved = $this->moveExactly(
-                $source, $from, $target, $to, $types, array_slice($search ? $this->matching($payloads, $search) : $payloads, 0, $limit), $options
-            );
+            // Each job is only looked for where its record says it waits, as a ready list is costly to search...
+            foreach ($types as $type) {
+                $payloads = $this->waitingPayloads($ids, $source->getConnectionName(), $from, $type);
+
+                $selected += count($payloads = array_slice($search ? $this->matching($payloads, $search) : $payloads, 0, $limit - $selected));
+
+                $moved += count($this->moveInChunks($source, $from, $target, $to, $type, $payloads, $options));
+            }
 
             return ['moved' => $moved, 'skipped' => count($ids) - $moved, 'dry_run' => false];
         }
@@ -287,37 +299,6 @@ class JobMover
     }
 
     /**
-     * Move the given payloads, trying each type of waiting job in turn for the payloads not moved yet.
-     *
-     * @param  \Laravel\Horizon\RedisQueue  $source
-     * @param  string  $from
-     * @param  \Laravel\Horizon\RedisQueue  $target
-     * @param  string  $to
-     * @param  array<int, string>  $types
-     * @param  array<int, string>  $payloads
-     * @param  array  $options
-     * @return int
-     */
-    protected function moveExactly(RedisQueue $source, $from, RedisQueue $target, $to, array $types, array $payloads, array $options)
-    {
-        $moved = 0;
-
-        foreach ($types as $type) {
-            if (empty($payloads)) {
-                break;
-            }
-
-            $chunk = $this->moveInChunks($source, $from, $target, $to, $type, $payloads, $options);
-
-            $moved += count($chunk);
-
-            $payloads = array_values(array_diff($payloads, $chunk));
-        }
-
-        return $moved;
-    }
-
-    /**
      * Move up to the given number of jobs, or the given payloads, of the given type a chunk at a time.
      *
      * Each moved chunk is announced, so the records and the log keep up even if the move is cut short.
@@ -335,7 +316,9 @@ class JobMover
     {
         $moved = [];
 
-        $chunks = is_array($jobs) ? array_chunk($jobs, $this->chunkSize()) : [];
+        $chunks = is_array($jobs)
+            ? array_chunk($jobs, $type === 'ready' ? min($this->chunkSize(), static::READY_PAYLOAD_CHUNK) : $this->chunkSize())
+            : [];
 
         while (true) {
             $selection = is_array($jobs) ? array_shift($chunks) : min($this->chunkSize(), $jobs - count($moved));

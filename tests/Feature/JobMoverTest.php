@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use Illuminate\Redis\Events\CommandExecuted;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
@@ -104,6 +105,42 @@ class JobMoverTest extends IntegrationTest
         $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['ids' => $ids]);
 
         $this->assertSame(['moved' => JobMover::DEFAULT_LIMIT + 1, 'skipped' => 0, 'dry_run' => false], $result);
+    }
+
+    public function test_given_jobs_are_only_looked_for_where_their_records_say_they_wait()
+    {
+        $id = Queue::later(60, new Jobs\BasicJob);
+
+        $scripts = 0;
+
+        Redis::connection()->setEventDispatcher(app('events'));
+
+        Event::listen(CommandExecuted::class, function ($event) use (&$scripts) {
+            $scripts += strtolower($event->command) === 'eval' ? 1 : 0;
+        });
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both', 'ids' => [$id]]);
+
+        Redis::connection()->unsetEventDispatcher();
+
+        $this->assertSame(1, $result['moved']);
+        $this->assertSame(1, $scripts);
+    }
+
+    public function test_given_ready_jobs_are_moved_in_small_chunks()
+    {
+        $ids = collect(range(1, JobMover::READY_PAYLOAD_CHUNK + 10))->map(fn () => Queue::push(new Jobs\BasicJob))->all();
+
+        $chunks = [];
+
+        Event::listen(JobsMoved::class, function ($event) use (&$chunks) {
+            $chunks[] = $event->payloads->count();
+        });
+
+        $this->mover()->move('redis', 'default', 'redis', 'low', ['ids' => $ids]);
+
+        $this->assertSame([JobMover::READY_PAYLOAD_CHUNK, 10], $chunks);
+        $this->assertSame($ids, $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
     }
 
     public function test_given_jobs_that_left_the_queue_are_skipped()
