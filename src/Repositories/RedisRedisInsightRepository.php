@@ -73,7 +73,7 @@ class RedisRedisInsightRepository implements RedisInsightRepository
         }
 
         foreach (['evicted_keys' => 'evicted', 'expired_keys' => 'expired'] as $field => $measure) {
-            $updates[] = ['add', $measure, $this->since($info[$field] ?? null, $previous[$field] ?? null)];
+            $updates[] = ['add', $measure, $this->since($info[$field] ?? null, $previous[$field] ?? null, ($server['nodes'] ?? 1) > 1)];
         }
 
         $arguments = [];
@@ -90,19 +90,26 @@ class RedisRedisInsightRepository implements RedisInsightRepository
     /**
      * Get how much a counter of INFO grew since its previous value.
      *
-     * A counter lower than before was reset by a restart, so all of it is new.
+     * A counter lower than before was reset by a restart, so all of it is new. The counter of a
+     * cluster is the sum of its nodes, so it drops when a single node restarts or fails over,
+     * while the other nodes' counts are not new. Nothing is counted then.
      *
      * @param  int|null  $current
      * @param  int|null  $previous
+     * @param  bool  $cluster
      * @return int
      */
-    protected function since($current, $previous)
+    protected function since($current, $previous, $cluster = false)
     {
         if (is_null($current) || is_null($previous)) {
             return 0;
         }
 
-        return $current >= $previous ? $current - $previous : $current;
+        if ($current >= $previous) {
+            return $current - $previous;
+        }
+
+        return $cluster ? 0 : $current;
     }
 
     /**

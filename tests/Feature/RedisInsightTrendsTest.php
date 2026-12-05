@@ -58,6 +58,24 @@ class RedisInsightTrendsTest extends IntegrationTest
         ], $trends['connections']->horizon);
     }
 
+    public function test_a_node_of_a_cluster_starting_over_is_not_counted_as_new_evictions()
+    {
+        $insights = resolve(RedisInsightRepository::class);
+
+        $insights->record($this->snapshot(['used_memory' => 100, 'evicted_keys' => 3000000, 'expired_keys' => 30], 3));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::BUCKET + 300));
+        $insights->record($this->snapshot(['used_memory' => 100, 'evicted_keys' => 2000000, 'expired_keys' => 20], 3));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::BUCKET + 600));
+        $insights->record($this->snapshot(['used_memory' => 100, 'evicted_keys' => 2000500, 'expired_keys' => 25], 3));
+
+        $trends = $insights->trends()['connections']->horizon;
+
+        $this->assertSame(500, end($trends['evicted']));
+        $this->assertSame(5, end($trends['expired']));
+    }
+
     public function test_unavailable_servers_are_left_out()
     {
         resolve(RedisInsightRepository::class)->record(['sampled_at' => static::BUCKET, 'connections' => [
@@ -82,12 +100,13 @@ class RedisInsightTrendsTest extends IntegrationTest
      * Make a sample of the "horizon" server with the given INFO.
      *
      * @param  array  $info
+     * @param  int  $nodes
      * @return array
      */
-    protected function snapshot(array $info)
+    protected function snapshot(array $info, $nodes = 1)
     {
         return ['sampled_at' => CarbonImmutable::now()->getTimestamp(), 'connections' => [
-            ['name' => 'horizon', 'available' => true, 'unavailable' => null, 'nodes' => 1, 'info' => $info],
+            ['name' => 'horizon', 'available' => true, 'unavailable' => null, 'nodes' => $nodes, 'info' => $info],
         ]];
     }
 }
