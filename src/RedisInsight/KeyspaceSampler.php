@@ -44,9 +44,10 @@ class KeyspaceSampler
      *
      * The keys are scanned up to the configured number of keys, or until the time budget is
      * spent, which is checked after each batch of keys. The sample is complete when the scan
-     * went through every key without reaching either limit.
+     * went through every key without reaching either limit. When the server does not answer
+     * MEMORY USAGE, the keys are still counted, without their bytes.
      *
-     * @return array{available: bool, unavailable: string|null, complete: bool, sampled_keys: int, sampled_bytes: int|null, duration_ms: float, families: array<int, array{family: string, label: string, keys: int, bytes: int|null}>}
+     * @return array{available: bool, unavailable: string|null, sizes_unavailable: string|null, complete: bool, sampled_keys: int, sampled_bytes: int|null, duration_ms: float, families: array<int, array{family: string, label: string, keys: int, bytes: int|null}>}
      */
     public function sample()
     {
@@ -59,9 +60,10 @@ class KeyspaceSampler
         $families = [];
         $seen = [];
         $complete = false;
+        $sizesUnavailable = null;
 
         try {
-            $client = new RedisClient($connection = $this->redis->connection('horizon'));
+            $client = $this->client($connection = $this->redis->connection('horizon'));
 
             $prefix = $client->prefix();
             $tags = array_map('strval', (array) $connection->smembers('monitoring'));
@@ -74,13 +76,22 @@ class KeyspaceSampler
 
                 $kept = array_slice($keys, 0, $maxKeys - count($seen));
 
-                foreach ($client->memoryUsage($kept, static::MEMORY_SAMPLES) as $key => $bytes) {
+                if (is_null($sizesUnavailable)) {
+                    try {
+                        $sizes = $client->memoryUsage($kept, static::MEMORY_SAMPLES);
+                    } catch (Throwable $e) {
+                        $sizesUnavailable = Failure::describe('MEMORY USAGE', $e);
+                    }
+                }
+
+                foreach (is_null($sizesUnavailable) ? $sizes : array_fill_keys($kept, false) as $key => $bytes) {
                     $seen[$key] = true;
 
+                    // A key that expired since it was scanned is left out...
                     if (! is_null($bytes)) {
                         $family = &$families[KeyFamilies::of(substr($key, strlen($prefix)), $tags)];
                         $family['keys'] = ($family['keys'] ?? 0) + 1;
-                        $family['bytes'] = ($family['bytes'] ?? 0) + $bytes;
+                        $family['bytes'] = is_int($bytes) ? ($family['bytes'] ?? 0) + $bytes : null;
                         unset($family);
                     }
                 }
@@ -91,15 +102,31 @@ class KeyspaceSampler
             return $this->unavailable(Failure::describe('SCAN', $e), $started);
         }
 
+        if (! is_null($sizesUnavailable)) {
+            $families = array_map(fn ($family) => ['keys' => $family['keys'], 'bytes' => null], $families);
+        }
+
         return [
             'available' => true,
             'unavailable' => null,
+            'sizes_unavailable' => $sizesUnavailable,
             'complete' => $complete,
             'sampled_keys' => (int) array_sum(array_column($families, 'keys')),
-            'sampled_bytes' => (int) array_sum(array_column($families, 'bytes')),
+            'sampled_bytes' => is_null($sizesUnavailable) ? (int) array_sum(array_column($families, 'bytes')) : null,
             'duration_ms' => $this->millisecondsSince($started),
             'families' => $this->families($families),
         ];
+    }
+
+    /**
+     * Get a client for the given Redis connection.
+     *
+     * @param  \Illuminate\Redis\Connections\Connection  $connection
+     * @return \Laravel\Horizon\RedisInsight\RedisClient
+     */
+    protected function client($connection)
+    {
+        return new RedisClient($connection);
     }
 
     /**
@@ -131,6 +158,7 @@ class KeyspaceSampler
         return [
             'available' => false,
             'unavailable' => $reason,
+            'sizes_unavailable' => null,
             'complete' => false,
             'sampled_keys' => 0,
             'sampled_bytes' => null,

@@ -7,10 +7,12 @@ use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Contracts\TagRepository;
 use Laravel\Horizon\RedisInsight\KeyspaceSampler;
+use Laravel\Horizon\RedisInsight\RedisClient;
 use Laravel\Horizon\RedisInsight\Sampler;
 use Laravel\Horizon\Tests\Feature\Concerns\SwitchesRedisClients;
 use Laravel\Horizon\Tests\IntegrationTest;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 class KeyspaceSampleTest extends IntegrationTest
 {
@@ -104,6 +106,55 @@ class KeyspaceSampleTest extends IntegrationTest
         $this->assertLessThan(3000, $partial['sampled_keys']);
         $this->assertTrue($full['complete']);
         $this->assertSame(3000, $full['sampled_keys']);
+    }
+
+    public function test_keys_are_counted_without_bytes_when_memory_usage_is_not_supported()
+    {
+        Queue::push(new Jobs\BasicJob);
+
+        $sampler = new class(app('redis')) extends KeyspaceSampler
+        {
+            protected function client($connection)
+            {
+                return new class($connection) extends RedisClient
+                {
+                    public function memoryUsage(array $keys, $samples = 5)
+                    {
+                        throw new RuntimeException("ERR unknown command 'MEMORY', with args beginning with: 'USAGE'");
+                    }
+                };
+            }
+        };
+
+        $sample = $sampler->sample();
+
+        $this->assertTrue($sample['available']);
+        $this->assertTrue($sample['complete']);
+        $this->assertSame('MEMORY USAGE failed (ERR)', $sample['sizes_unavailable']);
+        $this->assertSame(count(Redis::connection('horizon')->keys('*')), $sample['sampled_keys']);
+        $this->assertNull($sample['sampled_bytes']);
+        $this->assertSame([1, null], [collect($sample['families'])->firstWhere('family', 'jobs')['keys'], collect($sample['families'])->firstWhere('family', 'jobs')['bytes']]);
+    }
+
+    public function test_the_sample_is_unavailable_when_the_keys_can_not_be_scanned()
+    {
+        $sampler = new class(app('redis')) extends KeyspaceSampler
+        {
+            protected function client($connection)
+            {
+                return new class($connection) extends RedisClient
+                {
+                    public function scan($node, $cursor, $match, $count)
+                    {
+                        throw new RuntimeException("NOPERM this user has no permissions to run the 'scan' command");
+                    }
+                };
+            }
+        };
+
+        $sample = $sampler->sample();
+
+        $this->assertSame([false, 'SCAN failed (NOPERM)', []], [$sample['available'], $sample['unavailable'], $sample['families']]);
     }
 
     public function test_the_keyspace_sample_is_kept_with_the_servers()
