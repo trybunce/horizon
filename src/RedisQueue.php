@@ -156,6 +156,28 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Move up to the given number of jobs from the front of a queue onto the back of another, keeping their order.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  int  $limit
+     * @return array<int, string>  The raw payloads of the moved jobs
+     */
+    public function moveReady($from, $to, $limit)
+    {
+        if (($limit = (int) $limit) < 1) {
+            return [];
+        }
+
+        $source = $this->queueKey($from);
+        $destination = $this->queueKey($to);
+
+        return $this->getConnection()->eval(
+            LuaScripts::moveReady(), 4, $source, $source.':notify', $destination, $destination.':notify', $limit
+        ) ?: [];
+    }
+
+    /**
      * Get the Redis key of the given queue.
      *
      * @param  string|null  $queue

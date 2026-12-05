@@ -366,6 +366,44 @@ LUA;
     }
 
     /**
+     * Get the Lua script for moving jobs from the front of one queue onto the back of another, keeping their order.
+     *
+     * A notification is pushed for each moved job the way pushing a job does, and one is removed
+     * from the queue the job leaves the way popping it would.
+     *
+     * KEYS[1] - The queue to move the jobs from, for example: queues:foo
+     * KEYS[2] - The notification list of the queue to move the jobs from, for example: queues:foo:notify
+     * KEYS[3] - The queue to move the jobs to, for example: queues:bar
+     * KEYS[4] - The notification list of the queue to move the jobs to, for example: queues:bar:notify
+     * ARGV[1] - The maximum number of jobs to move
+     *
+     * @return string
+     */
+    public static function moveReady()
+    {
+        return <<<'LUA'
+            local limit = tonumber(ARGV[1])
+            local moved = {}
+
+            while #moved < limit do
+                local job = redis.call('lpop', KEYS[1])
+
+                if not job then
+                    break
+                end
+
+                redis.call('rpush', KEYS[3], job)
+                redis.call('rpush', KEYS[4], 1)
+                redis.call('lpop', KEYS[2])
+
+                table.insert(moved, job)
+            end
+
+            return moved
+LUA;
+    }
+
+    /**
      * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
      *
      * KEYS[1] - The lock index sorted set, scored by expiry
