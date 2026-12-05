@@ -100,6 +100,21 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame([], Queue::connection('redis')->moveDelayed('low', 'default', 0));
     }
 
+    public function test_only_the_given_delayed_payloads_are_moved()
+    {
+        $first = Queue::later(30, new Jobs\BasicJob);
+        $second = Queue::later(60, new Jobs\BasicJob);
+
+        $scores = $this->delayed('default');
+        $payloads = array_keys($scores);
+
+        $moved = Queue::connection('redis')->moveDelayed('default', 'low', [$payloads[1], 'missing']);
+
+        $this->assertSame([$second], $this->ids($moved));
+        $this->assertSame([$first], $this->ids(array_keys($this->delayed('default'))));
+        $this->assertEquals([$payloads[1] => $scores[$payloads[1]]], $this->delayed('low'));
+    }
+
     /**
      * Get the raw payloads delayed on the given queue, with the time they become available.
      *

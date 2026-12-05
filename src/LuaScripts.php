@@ -424,9 +424,13 @@ LUA;
     /**
      * Get the Lua script for moving delayed jobs from one queue to another, keeping the time they become available.
      *
+     * Without payloads, the jobs that become available soonest are moved. Given payloads, each one
+     * that is still delayed on the queue is moved instead, in the given order.
+     *
      * KEYS[1] - The delayed queue to move the jobs from, for example: queues:foo:delayed
      * KEYS[2] - The delayed queue to move the jobs to, for example: queues:bar:delayed
-     * ARGV[1] - The maximum number of jobs to move, soonest available first
+     * ARGV[1] - The maximum number of jobs to move
+     * ARGV[2...] - The raw payloads of the jobs to move (optional)
      *
      * @return string
      */
@@ -436,14 +440,30 @@ LUA;
             local limit = tonumber(ARGV[1])
             local moved = {}
 
-            if limit > 0 then
+            local function move(job, score)
+                redis.call('zadd', KEYS[2], score, job)
+                redis.call('zrem', KEYS[1], job)
+
+                table.insert(moved, job)
+            end
+
+            if #ARGV > 1 then
+                for i = 2, #ARGV do
+                    if #moved >= limit then
+                        break
+                    end
+
+                    local score = redis.call('zscore', KEYS[1], ARGV[i])
+
+                    if score then
+                        move(ARGV[i], score)
+                    end
+                end
+            elseif limit > 0 then
                 local jobs = redis.call('zrange', KEYS[1], 0, limit - 1, 'WITHSCORES')
 
                 for i = 1, #jobs, 2 do
-                    redis.call('zadd', KEYS[2], jobs[i + 1], jobs[i])
-                    redis.call('zrem', KEYS[1], jobs[i])
-
-                    table.insert(moved, jobs[i])
+                    move(jobs[i], jobs[i + 1])
                 end
             end
 

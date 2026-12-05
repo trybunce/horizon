@@ -183,23 +183,26 @@ class RedisQueue extends BaseQueue
     }
 
     /**
-     * Move delayed jobs from one queue to another, soonest available first, keeping the time they become available.
+     * Move delayed jobs from one queue to another, keeping the time they become available.
+     *
+     * Given a number, up to that many jobs are moved, soonest available first. Given raw payloads,
+     * each payload that is still delayed on the queue is moved, in the given order.
      *
      * @param  string|null  $from
      * @param  string|null  $to
-     * @param  int  $limit
+     * @param  int|array<int, string>  $jobs
      * @return array<int, string>  The raw payloads of the moved jobs
      */
-    public function moveDelayed($from, $to, $limit)
+    public function moveDelayed($from, $to, $jobs)
     {
-        [$limit] = $this->moveSelection($limit);
+        [$limit, $payloads] = $this->moveSelection($jobs);
 
         if ($limit < 1) {
             return [];
         }
 
         return $this->getConnection()->eval(
-            LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $this->queueKey($to).':delayed', $limit
+            LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $this->queueKey($to).':delayed', $limit, ...$payloads
         ) ?: [];
     }
 
