@@ -51,7 +51,7 @@ class RedisInsightControllerTest extends ControllerTest
         $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/redis')->assertOk();
 
         $response->assertJsonPath('sampled_at', 1700000000);
-        $response->assertJsonPath('connections.0.memory', ['used' => 400, 'peak' => null, 'limit' => 1000, 'ratio' => 0.4]);
+        $response->assertJsonPath('connections.0.memory', ['used' => 400, 'peak' => null, 'limit' => 1000, 'ratio' => 0.4, 'fullest_node' => null]);
         $response->assertJsonPath('connections.0.policy.level', 'critical');
         $response->assertJsonPath('connections.0.policy.policy', 'allkeys-lru');
         $response->assertJsonPath('connections.1.memory.limit', null);
@@ -61,6 +61,20 @@ class RedisInsightControllerTest extends ControllerTest
         $response->assertJsonPath('connections.2.unavailable', 'INFO failed (NOPERM)');
         $response->assertJsonPath('keyspace.families.0.family', 'jobs');
         $response->assertJsonPath('queues.0.bytes', 120);
+    }
+
+    public function test_the_fullest_node_of_a_cluster_is_reported()
+    {
+        resolve(RedisInsightRepository::class)->record(['sampled_at' => 1700000000, 'connections' => [
+            $this->server('horizon', ['used_memory' => 600, 'maxmemory' => 2000]) + ['nodes' => 2, 'node_memory' => [
+                ['used_memory' => 100, 'maxmemory' => 1000], ['used_memory' => 500, 'maxmemory' => 1000],
+            ]],
+        ]]);
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/redis')
+            ->assertOk()
+            ->assertJsonPath('connections.0.memory.ratio', 0.3)
+            ->assertJsonPath('connections.0.memory.fullest_node', ['used' => 500, 'limit' => 1000, 'ratio' => 0.5]);
     }
 
     public function test_a_real_sample_is_reported()

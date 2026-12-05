@@ -131,6 +131,7 @@ class RedisInsightSamplingTest extends IntegrationTest
         $connection = $this->sampleWith(new PhpRedisClusterConnection($client));
 
         $this->assertSame(2, $connection['nodes']);
+        $this->assertSame([['used_memory' => 100, 'maxmemory' => 1000], ['used_memory' => 200, 'maxmemory' => 1000]], $connection['node_memory']);
         $this->assertSame([300, 2000, 'volatile-ttl', 3], [
             $connection['info']['used_memory'], $connection['info']['maxmemory'], $connection['info']['maxmemory_policy'], $connection['info']['evicted_keys'],
         ]);

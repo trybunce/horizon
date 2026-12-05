@@ -114,12 +114,17 @@ class Sampler
             return $this->unavailable($server, 'INFO returned nothing');
         }
 
+        $parsed = array_map(fn ($info) => RedisInfo::parse($info), $nodes);
+
+        // A node of a cluster may fill up while the cluster as a whole has room, so each node's memory is kept too...
         return Arr::except($server, 'redis') + [
             'available' => true,
             'unavailable' => null,
             'nodes' => count($nodes),
-            'info' => RedisInfo::combine(array_map(fn ($info) => RedisInfo::parse($info), $nodes)),
-        ];
+            'info' => RedisInfo::combine($parsed),
+        ] + (count($parsed) > 1 ? [
+            'node_memory' => array_map(fn ($info) => Arr::only($info, ['used_memory', 'maxmemory']), $parsed),
+        ] : []);
     }
 
     /**

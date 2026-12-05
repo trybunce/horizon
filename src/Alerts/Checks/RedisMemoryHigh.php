@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Alerts\Checks;
 
 use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\PayloadSizes;
+use Laravel\Horizon\RedisInsight\Report;
 use Laravel\Horizon\RedisInsight\Sampler;
 
 class RedisMemoryHigh extends Check
@@ -43,7 +44,9 @@ class RedisMemoryHigh extends Check
     /**
      * Fire for each Redis server that uses the threshold's percentage of its memory limit or more.
      *
-     * Servers without a memory limit are left out, as are servers whose INFO could not be read.
+     * A cluster fires when one of its nodes does, as a full node refuses or evicts the keys of its
+     * slots while the others have room. Servers and nodes without a memory limit are left out,
+     * as are servers whose INFO could not be read.
      *
      * @return array<int, \Laravel\Horizon\Alerts\Alert>
      */
@@ -52,29 +55,35 @@ class RedisMemoryHigh extends Check
         $threshold = $this->setting('threshold', 85);
 
         return collect(app(RedisInsightRepository::class)->latest()['connections'] ?? [])
-            ->filter(fn ($connection) => ($connection['available'] ?? false)
-                && ($connection['info']['maxmemory'] ?? 0) > 0
-                && ! is_null($connection['info']['used_memory'] ?? null))
-            ->map(function ($connection) {
-                return $connection + ['percent' => round($connection['info']['used_memory'] / $connection['info']['maxmemory'] * 100, 1)];
+            ->filter(fn ($connection) => $connection['available'] ?? false)
+            ->map(fn ($connection) => Report::connection($connection))
+            ->map(fn ($connection) => [$connection, $connection['memory']['fullest_node'] ?? $connection['memory']])
+            ->filter(fn ($pair) => ! is_null($pair[1]['ratio'] ?? null) && $pair[1]['ratio'] * 100 >= $threshold)
+            ->map(function ($pair) use ($threshold) {
+                [$connection, $memory] = $pair;
+
+                $percent = round($memory['ratio'] * 100, 1);
+                $node = ! is_null($connection['memory']['fullest_node']);
+                $policy = $connection['info']['maxmemory_policy'] ?? null;
+
+                return $this->alert(
+                    $connection['name'], "Redis {$connection['name']} is {$percent}% full",
+                    ($node ? "The fullest node of the Redis cluster of the [{$connection['name']}] connection uses " : "The Redis server of the [{$connection['name']}] connection uses ")
+                        .PayloadSizes::readable($memory['used']).' of its '.PayloadSizes::readable($memory['limit'])." maxmemory ({$percent}%). With the "
+                        .($policy ?? 'unknown').' eviction policy, it '
+                        .($policy === 'noeviction' ? 'refuses writes, such as pushed jobs, once it is full.' : 'evicts keys once it is full.'),
+                    [
+                        'connection' => $connection['name'],
+                        'used_memory' => $memory['used'],
+                        'maxmemory' => $memory['limit'],
+                        'percent' => $percent,
+                        'policy' => $policy,
+                        'threshold' => $threshold,
+                        'fullest_node' => $node,
+                    ],
+                    $this->dashboardUrl('redis')
+                );
             })
-            ->filter(fn ($connection) => $connection['percent'] >= $threshold)
-            ->map(fn ($connection) => $this->alert(
-                $connection['name'], "Redis {$connection['name']} is {$connection['percent']}% full",
-                "The Redis server of the [{$connection['name']}] connection uses ".PayloadSizes::readable($connection['info']['used_memory'])
-                    .' of its '.PayloadSizes::readable($connection['info']['maxmemory'])." maxmemory ({$connection['percent']}%). With the "
-                    .($connection['info']['maxmemory_policy'] ?? 'unknown').' eviction policy, it '
-                    .(($connection['info']['maxmemory_policy'] ?? null) === 'noeviction' ? 'refuses writes, such as pushed jobs, once it is full.' : 'evicts keys once it is full.'),
-                [
-                    'connection' => $connection['name'],
-                    'used_memory' => $connection['info']['used_memory'],
-                    'maxmemory' => $connection['info']['maxmemory'],
-                    'percent' => $connection['percent'],
-                    'policy' => $connection['info']['maxmemory_policy'] ?? null,
-                    'threshold' => $threshold,
-                ],
-                $this->dashboardUrl('redis')
-            ))
             ->values()
             ->all();
     }

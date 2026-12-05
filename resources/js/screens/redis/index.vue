@@ -210,6 +210,9 @@
 
                             <small class="text-muted" v-if="connection.memory.ratio !== null">{{ Math.round(connection.memory.ratio * 1000) / 10 }}% of maxmemory</small>
                             <small class="text-muted" v-else>Peak {{ formatBytes(connection.memory.peak) }}</small>
+                            <small class="d-block" v-if="connection.memory.fullest_node" :class="connection.memory.fullest_node.ratio >= 0.85 ? 'text-danger' : 'text-muted'">
+                                Fullest node: {{ formatBytes(connection.memory.fullest_node.used) }} of {{ formatBytes(connection.memory.fullest_node.limit) }} ({{ Math.round(connection.memory.fullest_node.ratio * 1000) / 10 }}%)
+                            </small>
                         </div>
                     </div>
 

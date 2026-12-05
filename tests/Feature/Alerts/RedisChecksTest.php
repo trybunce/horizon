@@ -31,7 +31,7 @@ class RedisChecksTest extends AlertTestCase
         $this->assertSame('warning', $alert->severity);
         $this->assertSame('Redis horizon is 90% full', $alert->title);
         $this->assertStringContainsString('refuses writes', $alert->summary);
-        $this->assertSame(['connection' => 'horizon', 'used_memory' => 900, 'maxmemory' => 1000, 'percent' => 90, 'policy' => 'noeviction', 'threshold' => 85], $alert->context);
+        $this->assertSame(['connection' => 'horizon', 'used_memory' => 900, 'maxmemory' => 1000, 'percent' => 90, 'policy' => 'noeviction', 'threshold' => 85, 'fullest_node' => false], $alert->context);
         $this->assertCount(1, $this->notifier->sent);
     }
 
@@ -45,6 +45,25 @@ class RedisChecksTest extends AlertTestCase
 
         $this->assertSame(['redis_memory_high:queues'], $this->keysOf('redis_memory_high'));
         $this->assertStringContainsString('evicts keys', $this->states()['redis_memory_high:queues']->alert->summary);
+    }
+
+    public function test_redis_memory_high_fires_when_one_node_of_a_cluster_is_full()
+    {
+        $this->onlyCheck('redis_memory_high', ['for' => 0]);
+
+        $this->sampled([$this->server('clustered', ['used_memory' => 1150, 'maxmemory' => 3000, 'maxmemory_policy' => 'noeviction']) + ['nodes' => 3, 'node_memory' => [
+            ['used_memory' => 100, 'maxmemory' => 1000],
+            ['used_memory' => 950, 'maxmemory' => 1000],
+            ['used_memory' => 100, 'maxmemory' => 0],
+        ]]]);
+
+        $this->runChecks();
+
+        $alert = $this->states()['redis_memory_high:clustered']->alert;
+
+        $this->assertSame('Redis clustered is 95% full', $alert->title);
+        $this->assertStringContainsString('The fullest node of the Redis cluster', $alert->summary);
+        $this->assertSame([950, 1000, 95, true], [$alert->context['used_memory'], $alert->context['maxmemory'], $alert->context['percent'], $alert->context['fullest_node']]);
     }
 
     public function test_redis_memory_high_is_not_running_without_redis_insight()
