@@ -326,10 +326,14 @@ return [
     | class and per queue, in the trend intervals above. The sizes are kept
     | in the same Redis call that stores the pushed job, adding no trips.
     |
+    | Payloads over "warn_bytes" are large: they are counted, listed for the
+    | trends retention period and logged as a warning. Use 0 to never warn.
+    |
     */
 
     'payloads' => [
         'enabled' => env('HORIZON_PAYLOAD_SIZES', true),
+        'warn_bytes' => 262144,
     ],
 
     /*

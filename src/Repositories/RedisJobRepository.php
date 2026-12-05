@@ -674,7 +674,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
         $sizes = app(PayloadSizeRepository::class);
 
         if (method_exists($sizes, 'recordOn')) {
-            $sizes->recordOn($pipe, $connection, $queue, $payload->displayName() ?? 'Unknown', strlen($payload->value));
+            $sizes->recordOn($pipe, $connection, $queue, $payload->displayName() ?? 'Unknown', strlen($payload->value), $payload->id());
         }
     }
 

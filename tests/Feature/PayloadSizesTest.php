@@ -49,13 +49,13 @@ class PayloadSizesTest extends IntegrationTest
         $sizes = resolve(PayloadSizeRepository::class)->sizes();
 
         $this->assertSame([
-            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large, 'histogram' => [1, 1, 0, 0, 0]],
-            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic, 'histogram' => [1, 0, 0, 0, 0]],
+            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large, 'large' => 0, 'histogram' => [1, 1, 0, 0, 0]],
+            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic, 'large' => 0, 'histogram' => [1, 0, 0, 0, 0]],
         ], $sizes['jobs']);
 
         $this->assertSame([
-            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large, 'histogram' => [1, 1, 0, 0, 0]],
-            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small, 'histogram' => [1, 0, 0, 0, 0]],
+            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large, 'large' => 0, 'histogram' => [1, 1, 0, 0, 0]],
+            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small, 'large' => 0, 'histogram' => [1, 0, 0, 0, 0]],
         ], $sizes['queues']);
     }
 
@@ -68,6 +68,56 @@ class PayloadSizesTest extends IntegrationTest
         Queue::push(new Jobs\JobWithArguments(str_repeat('a', 600000), 1, 'secret'));
 
         $this->assertSame([1, 1, 1, 2, 1], resolve(PayloadSizeRepository::class)->sizes()['jobs'][0]['histogram']);
+    }
+
+    public function test_payloads_over_the_warning_size_are_counted_and_listed()
+    {
+        config(['horizon.payloads.warn_bytes' => 2000]);
+
+        $large = Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'), '', 'emails');
+        Queue::push(new Jobs\JobWithArguments('a', 1, 'secret'));
+        Queue::push(new Jobs\BasicJob);
+
+        $sizes = resolve(PayloadSizeRepository::class)->sizes();
+        $bytes = strlen(Redis::connection('default')->lrange('queues:emails', 0, -1)[0]);
+
+        $this->assertSame([1, 0], array_column($sizes['jobs'], 'large'));
+        $this->assertSame([['emails', 1], ['default', 0]], array_map(fn ($queue) => [$queue['queue'], $queue['large']], $sizes['queues']));
+        $this->assertSame([
+            ['id' => $large, 'job' => Jobs\JobWithArguments::class, 'connection' => 'redis', 'queue' => 'emails', 'bytes' => $bytes, 'at' => static::NOW],
+        ], resolve(PayloadSizeRepository::class)->largePayloads(static::NOW - 60));
+    }
+
+    public function test_large_payloads_are_listed_newest_first_for_the_trends_retention()
+    {
+        config(['horizon.payloads.warn_bytes' => 2000, 'horizon.trends' => ['interval' => 15, 'retention' => 1]]);
+
+        $first = Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::NOW + 1800));
+        $second = Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'));
+
+        $repository = resolve(PayloadSizeRepository::class);
+
+        $this->assertSame([$second, $first], array_column($repository->largePayloads(0), 'id'));
+        $this->assertSame([$second], array_column($repository->largePayloads(static::NOW + 1), 'id'));
+        $this->assertSame([$second], array_column($repository->largePayloads(0, 1), 'id'));
+
+        // A large payload pushed after the retention period and an interval forgets the ones before it...
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::NOW + 4600));
+        $third = Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'));
+
+        $this->assertSame([$third, $second], array_column($repository->largePayloads(0), 'id'));
+    }
+
+    public function test_no_payload_is_large_when_the_warning_size_is_zero()
+    {
+        config(['horizon.payloads.warn_bytes' => 0]);
+
+        Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'));
+
+        $this->assertSame(0, resolve(PayloadSizeRepository::class)->sizes()['jobs'][0]['large']);
+        $this->assertSame([], resolve(PayloadSizeRepository::class)->largePayloads(0));
     }
 
     public function test_delayed_front_of_queue_and_raw_pushes_are_recorded()

@@ -10,4 +10,13 @@ interface PayloadSizeRepository
      * @return array{jobs: array<int, array>, queues: array<int, array>}
      */
     public function sizes();
+
+    /**
+     * Get the large payloads pushed since the given time, newest first.
+     *
+     * @param  int  $since
+     * @param  int|null  $limit
+     * @return array<int, array{id: string|null, job: string, connection: string, queue: string, bytes: int, at: int}>
+     */
+    public function largePayloads($since, $limit = null);
 }

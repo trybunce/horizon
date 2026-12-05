@@ -173,11 +173,19 @@ LUA;
     /**
      * Record the size of a pushed payload for each of its subjects, such as its job class and queue.
      *
+     * A large payload is also counted and added to the sorted set of recent large payloads,
+     * which keeps them for the given number of seconds, up to the given number of them.
+     *
      * KEYS[1] - The name of the payload sizes hash of the current trend bucket
-     * ARGV[1] - The number of seconds to keep the bucket
+     * KEYS[2] - The name of the sorted set of recent large payloads
+     * ARGV[1] - The number of seconds to keep the bucket and the large payloads
      * ARGV[2] - The size of the payload in bytes
      * ARGV[3] - The index of the payload's size class in the histogram
-     * ARGV[4...] - The JSON encoded subjects
+     * ARGV[4] - "1" when the payload is large, "0" otherwise
+     * ARGV[5] - The current timestamp
+     * ARGV[6] - The JSON entry of the payload in the recent large payloads
+     * ARGV[7] - The most large payloads to keep
+     * ARGV[8...] - The JSON encoded subjects
      *
      * @return string
      */
@@ -185,8 +193,9 @@ LUA;
     {
         return <<<'LUA'
             local size = tonumber(ARGV[2])
+            local large = ARGV[4] == '1'
 
-            for i = 4, #ARGV do
+            for i = 8, #ARGV do
                 local subject = ARGV[i]
                 local max = redis.call('hget', KEYS[1], 'max:' .. subject)
 
@@ -197,9 +206,20 @@ LUA;
                 if not max or size > tonumber(max) then
                     redis.call('hset', KEYS[1], 'max:' .. subject, size)
                 end
+
+                if large then
+                    redis.call('hincrby', KEYS[1], 'large:' .. subject, 1)
+                end
             end
 
             redis.call('expire', KEYS[1], ARGV[1])
+
+            if large then
+                redis.call('zadd', KEYS[2], ARGV[5], ARGV[6])
+                redis.call('zremrangebyscore', KEYS[2], '-inf', '(' .. (tonumber(ARGV[5]) - tonumber(ARGV[1])))
+                redis.call('zremrangebyrank', KEYS[2], 0, -(tonumber(ARGV[7]) + 1))
+                redis.call('expire', KEYS[2], ARGV[1])
+            end
 LUA;
     }
 

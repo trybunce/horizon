@@ -40,6 +40,27 @@ class PayloadSizes
     }
 
     /**
+     * Get the size in bytes above which a payload is large, or zero when no payload is.
+     *
+     * @return int
+     */
+    public static function warnBytes()
+    {
+        return max(0, (int) config('horizon.payloads.warn_bytes', 262144));
+    }
+
+    /**
+     * Determine if a payload of the given size in bytes is large.
+     *
+     * @param  int  $bytes
+     * @return bool
+     */
+    public static function isLarge($bytes)
+    {
+        return ($limit = static::warnBytes()) > 0 && $bytes > $limit;
+    }
+
+    /**
      * Get the index of the histogram class the given size in bytes falls in.
      *
      * @param  int  $bytes

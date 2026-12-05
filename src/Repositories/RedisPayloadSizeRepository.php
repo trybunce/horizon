@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon\Repositories;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Laravel\Horizon\Contracts\PayloadSizeRepository;
 use Laravel\Horizon\LuaScripts;
@@ -10,6 +11,13 @@ use Laravel\Horizon\PayloadSizes;
 class RedisPayloadSizeRepository implements PayloadSizeRepository
 {
     use UsesClusterAwarePipeline, UsesTrendBuckets;
+
+    /**
+     * The most recent large payloads that are kept.
+     *
+     * @var int
+     */
+    const LARGE_PAYLOADS_KEPT = 1000;
 
     /**
      * The Redis connection instance.
@@ -40,16 +48,26 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
      * @param  string  $queue
      * @param  string  $job
      * @param  int  $bytes
+     * @param  string|null  $id
      * @return void
      */
-    public function recordOn($pipe, $connection, $queue, $job, $bytes)
+    public function recordOn($pipe, $connection, $queue, $job, $bytes, $id = null)
     {
-        $keys = ['payloads:'.$this->bucket()];
+        $keys = ['payloads:'.$this->bucket(), 'payloads:large'];
+
+        $now = CarbonImmutable::now()->getTimestamp();
 
         $arguments = [
             ($this->bucketsKept() + 1) * $this->interval(),
             (int) $bytes,
             PayloadSizes::sizeClass($bytes),
+            PayloadSizes::isLarge($bytes) ? '1' : '0',
+            $now,
+            json_encode([
+                'id' => $id, 'job' => (string) $job, 'connection' => (string) $connection,
+                'queue' => (string) $queue, 'bytes' => (int) $bytes, 'at' => $now,
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            static::LARGE_PAYLOADS_KEPT,
             $this->subject(['job', (string) $job]),
             $this->subject(['queue', (string) $connection, (string) $queue]),
         ];
@@ -66,8 +84,8 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
      * Get the sizes of the payloads pushed over the trends window, per job class and per queue.
      *
      * Each row holds the number of payloads, their total, average and largest size in bytes,
-     * and the number of payloads in each size class of the histogram, smallest first. Job
-     * classes and queues are listed with the largest payload first.
+     * the number of large payloads and the number of payloads in each size class of the
+     * histogram, smallest first. Job classes and queues are listed with the largest first.
      *
      * @return array{jobs: array<int, array>, queues: array<int, array>}
      */
@@ -107,6 +125,7 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
                 'bytes' => (int) ($totals['bytes'] ?? 0),
                 'average' => (int) round(($totals['bytes'] ?? 0) / $count),
                 'max' => (int) ($totals['max'] ?? 0),
+                'large' => (int) ($totals['large'] ?? 0),
                 'histogram' => array_map(
                     fn ($index) => (int) ($totals['h'.$index] ?? 0), array_keys(array_values(PayloadSizes::CLASSES))
                 ),
@@ -124,6 +143,27 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
 
             return $rows;
         }, $rows);
+    }
+
+    /**
+     * Get the large payloads pushed since the given time, newest first.
+     *
+     * Large payloads are kept for the trends retention period and one interval more, up to the
+     * most recent thousand.
+     *
+     * @param  int  $since
+     * @param  int|null  $limit
+     * @return array<int, array{id: string|null, job: string, connection: string, queue: string, bytes: int, at: int}>
+     */
+    public function largePayloads($since, $limit = null)
+    {
+        $options = is_null($limit) ? [] : ['limit' => [0, max(0, (int) $limit)]];
+
+        return collect($this->connection()->zrevrangebyscore('payloads:large', '+inf', (int) $since, $options) ?: [])
+            ->map(fn ($entry) => json_decode($entry, true))
+            ->filter(fn ($entry) => is_array($entry))
+            ->values()
+            ->all();
     }
 
     /**
