@@ -156,6 +156,21 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Change the time the given delayed job payload becomes available, if it is still delayed.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @param  int  $availableAt
+     * @return bool
+     */
+    public function reschedule($queue, $payload, $availableAt)
+    {
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::reschedule(), 1, $this->queueKey($queue).':delayed', (int) $availableAt, $payload
+        );
+    }
+
+    /**
      * Move jobs that are ready to process from one queue onto the back of another, keeping their order.
      *
      * Given a number, up to that many jobs are moved from the front of the queue. Given raw payloads,

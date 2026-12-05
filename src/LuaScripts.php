@@ -472,6 +472,28 @@ LUA;
     }
 
     /**
+     * Get the Lua script for changing the time a delayed job becomes available, if it is still delayed.
+     *
+     * KEYS[1] - The delayed queue the job is waiting on, for example: queues:foo:delayed
+     * ARGV[1] - The UNIX timestamp the job becomes available at
+     * ARGV[2] - The raw payload of the job
+     *
+     * @return string
+     */
+    public static function reschedule()
+    {
+        return <<<'LUA'
+            if not redis.call('zscore', KEYS[1], ARGV[2]) then
+                return 0
+            end
+
+            redis.call('zadd', KEYS[1], 'XX', ARGV[1], ARGV[2])
+
+            return 1
+LUA;
+    }
+
+    /**
      * Get the Lua script for pointing the records of moved jobs at their new queue, skipping records that expired.
      *
      * KEYS[1...] - The job record hashes
