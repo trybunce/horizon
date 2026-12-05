@@ -99,6 +99,7 @@ Route::prefix('api')->group(function () {
     Route::delete('/queues/{connection}/{queue}', 'QueuesController@destroy')->name('horizon.queues.destroy');
 
     // Move Routes...
+    Route::get('/queues/move-targets', 'MoveJobsController@targets')->name('horizon.queues-move.targets');
     Route::post('/queues/{connection}/{queue}/move', 'MoveJobsController@store')->name('horizon.queues-move.store');
     Route::post('/jobs/{id}/reschedule', 'RescheduleJobController@store')->name('horizon.jobs-reschedule.store');
 

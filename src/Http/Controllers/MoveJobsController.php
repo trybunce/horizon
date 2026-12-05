@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
+use Laravel\Horizon\Alerts\Fleet;
 use Laravel\Horizon\JobMover;
 
 class MoveJobsController extends Controller
@@ -27,6 +28,24 @@ class MoveJobsController extends Controller
         parent::__construct();
 
         $this->mover = $mover;
+    }
+
+    /**
+     * Get the Redis queue connections and the queues this environment's supervisors work, to move jobs to.
+     *
+     * @param  \Laravel\Horizon\Alerts\Fleet  $fleet
+     * @return array
+     */
+    public function targets(Fleet $fleet)
+    {
+        return [
+            'connections' => $this->redisConnections(),
+            'queues' => collect($fleet->servedQueues())
+                ->map(fn ($queue) => array_combine(['connection', 'queue'], explode(':', $queue, 2)))
+                ->sortBy([['connection', 'asc'], ['queue', 'asc']])
+                ->values()
+                ->all(),
+        ];
     }
 
     /**

@@ -97,6 +97,31 @@ class MoveJobsControllerTest extends ControllerTest
             ->assertJson(['moved' => 1, 'unserved' => true]);
     }
 
+    public function test_the_queues_jobs_may_be_moved_to_are_listed()
+    {
+        config([
+            'horizon.env' => 'production',
+            'horizon.defaults' => [],
+            'horizon.environments' => [
+                'production' => [
+                    'supervisor-1' => ['connection' => 'redis', 'queue' => ['default', 'low'], 'maxProcesses' => 1],
+                    'supervisor-2' => ['connection' => 'redis-long', 'queue' => ['reports'], 'maxProcesses' => 1],
+                ],
+            ],
+            'queue.connections.redis-long' => array_merge(config('queue.connections.redis'), ['retry_after' => 600]),
+        ]);
+
+        $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/queues/move-targets')->assertOk();
+
+        $this->assertContains('redis-long', $response->json('connections'));
+        $this->assertNotContains('sync', $response->json('connections'));
+        $this->assertSame([
+            ['connection' => 'redis', 'queue' => 'default'],
+            ['connection' => 'redis', 'queue' => 'low'],
+            ['connection' => 'redis-long', 'queue' => 'reports'],
+        ], $response->json('queues'));
+    }
+
     public function test_moves_are_logged_with_the_dashboard_user()
     {
         Queue::push(new BasicJob);
