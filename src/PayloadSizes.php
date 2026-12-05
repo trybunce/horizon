@@ -81,6 +81,23 @@ class PayloadSizes
     }
 
     /**
+     * Get the given size in bytes as text, such as "312.5 KB".
+     *
+     * @param  int  $bytes
+     * @return string
+     */
+    public static function readable($bytes)
+    {
+        foreach (['MB' => 1048576, 'KB' => 1024] as $unit => $size) {
+            if ($bytes >= $size) {
+                return round($bytes / $size, 1).' '.$unit;
+            }
+        }
+
+        return $bytes.' B';
+    }
+
+    /**
      * Get the index of the histogram class the given size in bytes falls in.
      *
      * @param  int  $bytes
