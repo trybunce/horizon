@@ -422,6 +422,36 @@ LUA;
     }
 
     /**
+     * Get the Lua script for moving delayed jobs from one queue to another, keeping the time they become available.
+     *
+     * KEYS[1] - The delayed queue to move the jobs from, for example: queues:foo:delayed
+     * KEYS[2] - The delayed queue to move the jobs to, for example: queues:bar:delayed
+     * ARGV[1] - The maximum number of jobs to move, soonest available first
+     *
+     * @return string
+     */
+    public static function moveDelayed()
+    {
+        return <<<'LUA'
+            local limit = tonumber(ARGV[1])
+            local moved = {}
+
+            if limit > 0 then
+                local jobs = redis.call('zrange', KEYS[1], 0, limit - 1, 'WITHSCORES')
+
+                for i = 1, #jobs, 2 do
+                    redis.call('zadd', KEYS[2], jobs[i + 1], jobs[i])
+                    redis.call('zrem', KEYS[1], jobs[i])
+
+                    table.insert(moved, jobs[i])
+                end
+            end
+
+            return moved
+LUA;
+    }
+
+    /**
      * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
      *
      * KEYS[1] - The lock index sorted set, scored by expiry

@@ -74,6 +74,43 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame([$payload], $this->ready('low'));
     }
 
+    public function test_delayed_jobs_are_moved_soonest_first_keeping_their_run_time()
+    {
+        $later = Queue::later(300, new Jobs\BasicJob);
+        $soon = Queue::later(60, new Jobs\BasicJob);
+        $soonest = Queue::later(30, new Jobs\BasicJob);
+
+        $scores = $this->delayed('default');
+
+        $moved = Queue::connection('redis')->moveDelayed('default', 'low', 2);
+
+        $this->assertSame([$soonest, $soon], $this->ids($moved));
+        $this->assertSame([$later], $this->ids(array_keys($this->delayed('default'))));
+        $this->assertEquals(array_slice($scores, 0, 2, true), $this->delayed('low'));
+        $this->assertSame(0, Redis::connection()->llen('queues:low'));
+        $this->assertSame(0, Redis::connection()->llen('queues:low:notify'));
+    }
+
+    public function test_no_more_delayed_jobs_are_moved_than_are_waiting()
+    {
+        $id = Queue::later(60, new Jobs\BasicJob);
+
+        $this->assertSame([$id], $this->ids(Queue::connection('redis')->moveDelayed('default', 'low', 5)));
+        $this->assertSame([], Queue::connection('redis')->moveDelayed('default', 'low', 5));
+        $this->assertSame([], Queue::connection('redis')->moveDelayed('low', 'default', 0));
+    }
+
+    /**
+     * Get the raw payloads delayed on the given queue, with the time they become available.
+     *
+     * @param  string  $queue
+     * @return array
+     */
+    protected function delayed($queue)
+    {
+        return Redis::connection()->zrange('queues:'.$queue.':delayed', 0, -1, ['withscores' => true]);
+    }
+
     /**
      * Get the raw payloads waiting on the given queue.
      *
