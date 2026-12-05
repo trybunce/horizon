@@ -76,6 +76,38 @@ class RedisInfoTest extends UnitTest
         $this->assertSame(array_fill_keys(array_keys(RedisInfo::FIELDS), null), RedisInfo::parse(false));
     }
 
+    public function test_the_nodes_of_a_cluster_are_combined()
+    {
+        $node = fn (array $values) => array_merge(array_fill_keys(array_keys(RedisInfo::FIELDS), null), $values);
+
+        $this->assertSame([
+            'redis_version' => '7.0.15',
+            'used_memory' => 300,
+            'used_memory_peak' => 700,
+            'maxmemory' => 3000,
+            'maxmemory_policy' => 'allkeys-lru',
+            'mem_fragmentation_ratio' => 1.8,
+            'evicted_keys' => 5,
+            'expired_keys' => 30,
+            'connected_clients' => 9,
+        ], RedisInfo::combine([
+            $node(['redis_version' => '7.2.5', 'used_memory' => 100, 'used_memory_peak' => 300, 'maxmemory' => 1000, 'maxmemory_policy' => 'noeviction', 'mem_fragmentation_ratio' => 1.2, 'evicted_keys' => 0, 'expired_keys' => 10, 'connected_clients' => 4]),
+            $node(['redis_version' => '7.0.15', 'used_memory' => 200, 'used_memory_peak' => 400, 'maxmemory' => 2000, 'maxmemory_policy' => 'allkeys-lru', 'mem_fragmentation_ratio' => 1.8, 'evicted_keys' => 5, 'expired_keys' => 20, 'connected_clients' => 5]),
+        ]));
+    }
+
+    public function test_a_cluster_has_no_memory_limit_when_a_node_has_none()
+    {
+        $node = fn (array $values) => array_merge(array_fill_keys(array_keys(RedisInfo::FIELDS), null), $values);
+
+        $combined = RedisInfo::combine([
+            $node(['maxmemory' => 1000, 'maxmemory_policy' => 'volatile-lru']),
+            $node(['maxmemory' => 0, 'maxmemory_policy' => 'noeviction']),
+        ]);
+
+        $this->assertSame([0, 'volatile-lru', null], [$combined['maxmemory'], $combined['maxmemory_policy'], $combined['used_memory']]);
+    }
+
     /**
      * Get the INFO response of the given fixture file.
      *

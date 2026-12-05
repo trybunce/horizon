@@ -90,8 +90,8 @@ class Sampler
     /**
      * Sample the INFO of the given server.
      *
-     * A server whose INFO can not be read, such as a managed server that does not allow it, is
-     * marked unavailable with the reason.
+     * The nodes of a cluster are combined. A server whose INFO can not be read, such as a managed
+     * server that does not allow it, is marked unavailable with the reason.
      *
      * @param  array  $server
      * @return array
@@ -112,7 +112,7 @@ class Sampler
             'available' => true,
             'unavailable' => null,
             'nodes' => count($nodes),
-            'info' => RedisInfo::parse($nodes[0]),
+            'info' => RedisInfo::combine(array_map(fn ($info) => RedisInfo::parse($info), $nodes)),
         ];
     }
 

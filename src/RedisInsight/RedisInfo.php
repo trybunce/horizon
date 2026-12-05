@@ -55,6 +55,64 @@ class RedisInfo
     }
 
     /**
+     * Combine the parsed INFO of the nodes of a cluster into one.
+     *
+     * Memory, keys and clients add up. The cluster has a memory limit only when every node has
+     * one. The riskiest eviction policy, the highest fragmentation and the oldest version win.
+     *
+     * @param  array<int, array<string, int|float|string|null>>  $nodes
+     * @return array<string, int|float|string|null>
+     */
+    public static function combine(array $nodes)
+    {
+        if (count($nodes) === 1) {
+            return reset($nodes);
+        }
+
+        $values = fn ($field) => array_values(array_filter(array_column($nodes, $field), fn ($value) => ! is_null($value)));
+
+        $sum = fn ($field) => empty($values($field)) ? null : array_sum($values($field));
+
+        $limits = $values('maxmemory');
+
+        $versions = $values('redis_version');
+
+        usort($versions, 'version_compare');
+
+        $policies = $values('maxmemory_policy');
+
+        usort($policies, fn ($a, $b) => static::risk($b) <=> static::risk($a));
+
+        return [
+            'redis_version' => $versions[0] ?? null,
+            'used_memory' => $sum('used_memory'),
+            'used_memory_peak' => $sum('used_memory_peak'),
+            'maxmemory' => empty($limits) ? null : (in_array(0, $limits, true) ? 0 : array_sum($limits)),
+            'maxmemory_policy' => $policies[0] ?? null,
+            'mem_fragmentation_ratio' => empty($values('mem_fragmentation_ratio')) ? null : max($values('mem_fragmentation_ratio')),
+            'evicted_keys' => $sum('evicted_keys'),
+            'expired_keys' => $sum('expired_keys'),
+            'connected_clients' => $sum('connected_clients'),
+        ];
+    }
+
+    /**
+     * Get how much of Horizon's data the given eviction policy puts at risk.
+     *
+     * @param  string  $policy
+     * @return int
+     */
+    protected static function risk($policy)
+    {
+        return match (EvictionPolicy::assess($policy)['level']) {
+            'critical' => 3,
+            'warning' => 2,
+            'unknown' => 1,
+            default => 0,
+        };
+    }
+
+    /**
      * Get the fields of the given INFO response as one flat array of scalar values.
      *
      * @param  mixed  $info

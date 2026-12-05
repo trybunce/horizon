@@ -2,8 +2,11 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use ArrayIterator;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Redis\Connections\PhpRedisClusterConnection;
+use Illuminate\Redis\Connections\PredisClusterConnection;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Events\MasterSupervisorLooped;
@@ -89,6 +92,7 @@ class RedisInsightSamplingTest extends IntegrationTest
     public function test_a_server_that_refuses_info_is_unavailable_with_the_error_code()
     {
         $connection = Mockery::mock();
+        $connection->shouldReceive('client')->andReturn(null);
         $connection->shouldReceive('info')->andThrow(new RuntimeException("NOPERM User default has no permissions to run the 'info' command"));
 
         $redis = Mockery::mock(RedisFactory::class);
@@ -102,6 +106,7 @@ class RedisInsightSamplingTest extends IntegrationTest
     public function test_a_server_that_answers_info_with_nothing_is_unavailable()
     {
         $connection = Mockery::mock();
+        $connection->shouldReceive('client')->andReturn(null);
         $connection->shouldReceive('info')->andReturn(false);
 
         $redis = Mockery::mock(RedisFactory::class);
@@ -110,6 +115,43 @@ class RedisInsightSamplingTest extends IntegrationTest
         (new Sampler($redis, new Connections, resolve(RedisInsightRepository::class)))->sample();
 
         $this->assertSame('INFO returned nothing', resolve(RedisInsightRepository::class)->latest()['connections'][0]['unavailable']);
+    }
+
+    public function test_each_master_of_a_phpredis_cluster_is_sampled()
+    {
+        if (! class_exists(\RedisCluster::class)) {
+            $this->markTestSkipped('The redis extension is required.');
+        }
+
+        $client = Mockery::mock(\RedisCluster::class);
+        $client->shouldReceive('_masters')->andReturn([['10.0.0.1', 7000], ['10.0.0.2', 7001]]);
+        $client->shouldReceive('info')->with(['10.0.0.1', 7000])->andReturn(['used_memory' => 100, 'maxmemory' => 1000, 'maxmemory_policy' => 'noeviction', 'evicted_keys' => 1]);
+        $client->shouldReceive('info')->with(['10.0.0.2', 7001])->andReturn(['used_memory' => 200, 'maxmemory' => 1000, 'maxmemory_policy' => 'volatile-ttl', 'evicted_keys' => 2]);
+
+        $connection = $this->sampleWith(new PhpRedisClusterConnection($client));
+
+        $this->assertSame(2, $connection['nodes']);
+        $this->assertSame([300, 2000, 'volatile-ttl', 3], [
+            $connection['info']['used_memory'], $connection['info']['maxmemory'], $connection['info']['maxmemory_policy'], $connection['info']['evicted_keys'],
+        ]);
+        $this->assertStringNotContainsString('10.0.0', json_encode($connection));
+    }
+
+    public function test_each_node_of_a_predis_cluster_is_sampled()
+    {
+        $nodes = collect([100, 250])->mapWithKeys(function ($memory, $index) {
+            $node = Mockery::mock();
+            $node->shouldReceive('info')->andReturn(['Memory' => ['used_memory' => (string) $memory, 'maxmemory' => '0']]);
+
+            return ['10.0.0.'.$index.':7000' => $node];
+        });
+
+        $client = Mockery::mock(\Predis\Client::class);
+        $client->shouldReceive('getIterator')->andReturn(new ArrayIterator($nodes->all()));
+
+        $connection = $this->sampleWith(new PredisClusterConnection($client));
+
+        $this->assertSame([2, 350, 0], [$connection['nodes'], $connection['info']['used_memory'], $connection['info']['maxmemory']]);
     }
 
     public function test_the_sample_holds_no_paths_or_hosts()
@@ -176,6 +218,22 @@ class RedisInsightSamplingTest extends IntegrationTest
         resolve(Sampler::class)->sample();
 
         $this->assertEqualsWithDelta(7200, Redis::connection('horizon')->ttl('redis_insight:latest'), 5);
+    }
+
+    /**
+     * Sample the "horizon" connection through the given connection and get its sample.
+     *
+     * @param  \Illuminate\Redis\Connections\Connection  $connection
+     * @return array
+     */
+    protected function sampleWith($connection)
+    {
+        $redis = Mockery::mock(RedisFactory::class);
+        $redis->shouldReceive('connection')->with('horizon')->andReturn($connection);
+
+        (new Sampler($redis, new Connections, resolve(RedisInsightRepository::class)))->sample();
+
+        return resolve(RedisInsightRepository::class)->latest()['connections'][0];
     }
 
     /**
