@@ -43,6 +43,14 @@ The checks are configured under `alerts.checks` in `config/horizon.php`, keyed b
 
 `limiter_drop` `groups` are keyed by limiter name, by kind and name such as `rate_limiter:uploads`, or by job class. `circuit_open` above 0 raises a separate alert when an open exception throttle held back that many jobs.
 
+## Redis and Payloads
+
+| Check | Fires when | Options (defaults) | Severity |
+|---|---|---|---|
+| `redis_memory_high` | a Redis server uses `threshold` percent of its `maxmemory` or more; skipped without a limit; needs Redis insight | `for` 300, `threshold` 85 | warning |
+| `redis_eviction_policy` | a Redis server's eviction policy may evict Horizon's data, at once; needs Redis insight | `cooldown` 86400 | critical for `allkeys-*`, warning for `volatile-*` |
+| `large_payloads` | `threshold` payloads over `payloads.warn_bytes` were pushed in `window`; needs payload sizes | `threshold` 10, `window` 3600 | warning |
+
 ## What to Watch For
 
 ### Overrides are resolved per queue, then per pool

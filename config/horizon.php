@@ -180,6 +180,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Failure Groups
+    |--------------------------------------------------------------------------
+    |
+    | Horizon groups failed jobs that fail the same way: the same job and
+    | exception class, the same message once IDs, numbers, emails, paths
+    | and the like are replaced, thrown from the same line of your code.
+    | Add patterns to replace more of the message; they run in order
+    | after the built-in ones, e.g. '/order #\w+/i' => 'order #{id}'.
+    | Disable this to stop grouping failures; the groups expire later.
+    |
+    | Beyond "max_groups" groups, the least recently seen ones are dropped
+    | first, though their failed jobs are kept. Use zero for no limit.
+    |
+    */
+
+    'failure_groups' => [
+        'enabled' => env('HORIZON_FAILURE_GROUPS', true),
+        'normalizers' => [
+            // '/order #\w+/i' => 'order #{id}',
+        ],
+        'max_groups' => 5000,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Stopped Job Expiration
     |--------------------------------------------------------------------------
     |
@@ -336,6 +361,53 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Payload Sizes
+    |--------------------------------------------------------------------------
+    |
+    | Horizon records the size of every payload pushed onto a queue, per job
+    | class and per queue, in the trend intervals above. The sizes are kept
+    | in the same Redis call that stores the pushed job, adding no trips.
+    |
+    | A "sample_rate" below 1 records only that share of the pushes, chosen
+    | at random, so the counts (and the large_payloads alert) cover these.
+    |
+    | Payloads over "warn_bytes" are large: they are counted, listed for the
+    | trends retention period and logged as a warning. Use 0 to never warn.
+    |
+    */
+
+    'payloads' => [
+        'enabled' => env('HORIZON_PAYLOAD_SIZES', true),
+        'sample_rate' => 1.0,
+        'warn_bytes' => 262144,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Redis Insight
+    |--------------------------------------------------------------------------
+    |
+    | Once per interval (in seconds), one master supervisor of the fleet reads
+    | the memory, eviction policy and evictions of each Redis server Horizon
+    | uses from INFO. Only these few fields are kept, never hosts or paths.
+    |
+    | The keyspace sample scans up to "max_keys" of Horizon's keys and asks
+    | Redis how many bytes each takes, to show what Horizon's memory holds.
+    | It stops early once it took "time_budget_ms" (checked between scans).
+    | It also measures the jobs waiting on each queue of the supervisors.
+    |
+    */
+
+    'redis_insight' => [
+        'enabled' => env('HORIZON_REDIS_INSIGHT', true),
+        'interval' => 300,
+        'keyspace_sample' => true,
+        'max_keys' => 2000,
+        'time_budget_ms' => 500,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Prometheus Export
     |--------------------------------------------------------------------------
     |
@@ -399,6 +471,12 @@ return [
     | limiter (optionally with its kind, e.g. "rate_limiter:uploads") or
     | by job class; "circuit_open" counts jobs an open throttle held back.
     |
+    | redis_memory_high needs redis insight. It fires at the threshold's
+    | percentage of maxmemory, on the Redis servers that have a limit. So
+    | does redis_eviction_policy, which is critical for allkeys-* policies
+    | (queued jobs may be evicted) and a warning for volatile-* policies.
+    | large_payloads counts the payloads over "payloads.warn_bytes" above.
+    |
     | horizon_down only runs from "php artisan horizon:check", which you
     | should schedule every minute; it exits non-zero while any check is
     | unhappy, so it may also serve as a health probe.
@@ -436,6 +514,7 @@ return [
                 'queues' => [],
                 'jobs' => [],
             ],
+            'failure_group_new' => ['enabled' => true, 'window' => 600, 'ignore' => []],
             'misconfiguration' => ['enabled' => true, 'cooldown' => 86400],
             'unserved_queue' => ['enabled' => true, 'for' => 300, 'ignore' => []],
             'supervisor_out_of_memory' => ['enabled' => true],
@@ -447,6 +526,9 @@ return [
             'reservation_expired' => ['enabled' => true],
             'stranded_lock' => ['enabled' => true, 'threshold' => 300],
             'limiter_drop' => ['enabled' => true, 'threshold' => 10, 'window' => 3600, 'circuit_open' => 0, 'groups' => []],
+            'redis_memory_high' => ['enabled' => true, 'for' => 300, 'threshold' => 85],
+            'redis_eviction_policy' => ['enabled' => true, 'cooldown' => 86400],
+            'large_payloads' => ['enabled' => true, 'threshold' => 10, 'window' => 3600],
         ],
     ],
 

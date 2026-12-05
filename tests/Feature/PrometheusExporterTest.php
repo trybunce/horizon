@@ -8,10 +8,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Horizon\Contracts\ExportsMeasurements;
+use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\InsightsRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
+use Laravel\Horizon\FailureFingerprint;
 use Laravel\Horizon\HorizonServiceProvider;
 use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\Supervisor;
@@ -20,6 +22,7 @@ use Laravel\Horizon\Tests\IntegrationTest;
 use Laravel\Horizon\Tests\InteractsWithQueuePausing;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
 use Predis\ClientInterface;
+use RuntimeException;
 
 class PrometheusExporterTest extends IntegrationTest
 {
@@ -157,6 +160,10 @@ horizon_recent_jobs 8
 # HELP horizon_recent_failed_jobs Jobs listed as recently failed by Horizon.
 # TYPE horizon_recent_failed_jobs gauge
 horizon_recent_failed_jobs 1
+# HELP horizon_failure_groups Groups of failed jobs that failed the same way, by state: open or resolved.
+# TYPE horizon_failure_groups gauge
+horizon_failure_groups{state="open"} 0
+horizon_failure_groups{state="resolved"} 0
 # HELP horizon_supervisor_processes Worker processes of the supervisor for each group of queues.
 # TYPE horizon_supervisor_processes gauge
 horizon_supervisor_processes{supervisor="host-abcd:supervisor-1",connection="redis",group="default"} 3
@@ -349,6 +356,29 @@ PROMETHEUS;
 
         $this->assertNotEmpty($before);
         $this->assertSame($before, $this->redisState());
+    }
+
+    public function test_failure_groups_are_counted_by_state_without_writing_to_redis()
+    {
+        $groups = resolve(FailureGroupRepository::class);
+
+        foreach (['Card declined', 'Timed out', 'Not found'] as $message) {
+            $groups->record($fingerprint = new FailureFingerprint('App\Jobs\SendInvoice', RuntimeException::class, $message, 'app/Jobs/SendInvoice.php:12'), uniqid(), 'default');
+        }
+
+        $groups->resolve($fingerprint->hash);
+
+        $before = getenv('REDIS_CLUSTER_HOSTS_AND_PORTS') ? null : $this->redisState();
+
+        $samples = $this->samples();
+
+        $this->assertSame('2', $samples['horizon_failure_groups{state="open"}']);
+        $this->assertSame('1', $samples['horizon_failure_groups{state="resolved"}']);
+        $this->assertTrue(is_null($before) || $before === $this->redisState());
+
+        config(['horizon.failure_groups.enabled' => false]);
+
+        $this->assertStringNotContainsString('horizon_failure_groups', $this->export());
     }
 
     public function test_the_grafana_dashboard_can_be_published()

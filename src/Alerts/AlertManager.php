@@ -24,6 +24,7 @@ class AlertManager
         Checks\QueueNotDraining::class,
         Checks\QueuePaused::class,
         Checks\FailureRate::class,
+        Checks\FailureGroupNew::class,
         Checks\Misconfiguration::class,
         Checks\UnservedQueue::class,
         Checks\SupervisorOutOfMemory::class,
@@ -35,6 +36,9 @@ class AlertManager
         Checks\ReservationExpired::class,
         Checks\StrandedLock::class,
         Checks\LimiterDrop::class,
+        Checks\RedisMemoryHigh::class,
+        Checks\RedisEvictionPolicy::class,
+        Checks\LargePayloads::class,
     ];
 
     /**

@@ -95,6 +95,7 @@ trait EventMap
             Listeners\UpdateJobMetrics::class.'@failed',
             Listeners\RecordTrends::class.'@failed',
             Listeners\LogJobLifecycle::class.'@failed',
+            Listeners\RecordFailureGroup::class,
         ],
 
         \Illuminate\Console\Events\CommandStarting::class => [
@@ -134,6 +135,7 @@ trait EventMap
             Listeners\RecordTrends::class,
             Listeners\SampleInsights::class.'@master',
             Listeners\VerifyLockIndex::class,
+            Listeners\SampleRedisInsight::class,
         ],
 
         Events\SupervisorLooped::class => [

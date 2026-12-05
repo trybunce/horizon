@@ -1,0 +1,22 @@
+# Server
+redis_version:7.0.15
+os:Linux 6.5.0 x86_64
+executable:/usr/bin/redis-server
+config_file:/etc/redis.conf
+
+# Clients
+connected_clients:7
+
+# Memory
+used_memory:1048576
+used_memory_peak:2097152
+maxmemory:4194304
+maxmemory_policy:volatile-ttl
+mem_fragmentation_ratio:1.05
+
+# Stats
+expired_keys:9
+evicted_keys:2
+
+# Keyspace
+db0:keys=3,expires=1,avg_ttl=100

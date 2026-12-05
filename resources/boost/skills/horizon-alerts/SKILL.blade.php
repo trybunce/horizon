@@ -132,5 +132,6 @@ The Alerts screen (`/horizon/alerts`) shows the firing alerts, their history and
 - Alerts are off by default (`HORIZON_ALERTS=false`) and nothing is sent without a destination.
 - `horizon_down` never fires unless `horizon:check` is scheduled. Without it, no check runs at all while every master supervisor is down.
 - `worker_crash_loop` and `memory_restarts` need insights (`HORIZON_INSIGHTS=true`, then `horizon:terminate`); `stranded_lock` and `limiter_drop` need lock insights.
+- `redis_memory_high` and `redis_eviction_policy` read the latest Redis insight sample, taken every `redis_insight.interval` seconds; `large_payloads` needs payload sizes and a `warn_bytes` above 0.
 - Thresholds read from `env()` are strings: `"0"` is a threshold of 0, not off. Cast them or use an integer `0` to turn a queue off.
 - The master supervisors load the configuration when they start, so run `{{ $assist->artisanCommand('horizon:terminate') }}` after changing the `alerts` options. `horizon:check` reads them on every run.

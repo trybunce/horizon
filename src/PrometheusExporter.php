@@ -4,10 +4,13 @@ namespace Laravel\Horizon;
 
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\ExportsMeasurements;
+use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\InsightsRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
+use Laravel\Horizon\Contracts\PayloadSizeRepository;
+use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\Contracts\WorkloadRepository;
 
@@ -107,6 +110,7 @@ class PrometheusExporter implements ExportsMeasurements
             ...$this->measuredFamilies('queue', 'queue', 'on the queue', $this->metrics->measuredQueues(), $insights),
             ...$this->workloadFamilies($workload),
             ...$this->jobFamilies($workload),
+            ...$this->failureGroupFamilies(),
             ...$this->supervisorFamilies($supervisors, $insights),
             ...$this->masterFamilies($masters),
             $this->gauge('up', 'Whether a master supervisor reports in.', [[[], $masters->isNotEmpty()]]),
@@ -114,6 +118,8 @@ class PrometheusExporter implements ExportsMeasurements
                 [['name' => (string) config('horizon.name')], 1],
             ]),
         ];
+
+        array_push($families, ...$this->redisFamilies(), ...$this->payloadFamilies());
 
         $families[] = $this->gauge('scrape_duration_seconds', 'Seconds it took to gather these metrics.', [
             [[], round((hrtime(true) - $started) / 1e9, 6)],
@@ -292,6 +298,27 @@ class PrometheusExporter implements ExportsMeasurements
     }
 
     /**
+     * Get the metric family of the failure groups by state, unless failure groups are disabled.
+     *
+     * @return array<int, array{name: string, type: string, help: string, samples: array}>
+     */
+    protected function failureGroupFamilies()
+    {
+        if (! config('horizon.failure_groups.enabled', true)) {
+            return [];
+        }
+
+        $counts = app(FailureGroupRepository::class)->counts();
+
+        return [
+            $this->gauge('failure_groups', 'Groups of failed jobs that failed the same way, by state: open or resolved.', [
+                [['state' => 'open'], (int) $counts['open']],
+                [['state' => 'resolved'], (int) $counts['resolved']],
+            ]),
+        ];
+    }
+
+    /**
      * Get the metric families of the supervisors.
      *
      * @param  \Illuminate\Support\Collection  $supervisors
@@ -358,6 +385,53 @@ class PrometheusExporter implements ExportsMeasurements
             $this->gauge('master_supervisor_memory_limit_bytes', 'Memory limit of the master supervisor.', $this->recordSamples($masters, 'master', 'memory_limit')),
             $this->gauge('master_supervisor_paused', 'Whether the master supervisor is paused.', $masters
                 ->map(fn ($master) => [['master' => $master->name], $master->status === 'paused'])
+                ->all()),
+        ];
+    }
+
+    /**
+     * Get the metric families of the Redis servers Horizon uses, from the latest Redis insight sample.
+     *
+     * The evicted keys are the server's own counter, which starts over when it restarts.
+     *
+     * @return array<int, array{name: string, type: string, help: string, samples: array}>
+     */
+    protected function redisFamilies()
+    {
+        $connections = RedisInsight\Sampler::enabled()
+            ? collect(app(RedisInsightRepository::class)->latest()['connections'] ?? [])
+                ->filter(fn ($connection) => ($connection['available'] ?? false) && is_array($connection['info'] ?? null))
+                ->sortBy('name')
+                ->values()
+            : collect();
+
+        $samples = fn ($field) => $connections
+            ->reject(fn ($connection) => is_null($connection['info'][$field] ?? null))
+            ->map(fn ($connection) => [['connection' => (string) $connection['name']], (int) $connection['info'][$field]])
+            ->values()
+            ->all();
+
+        return [
+            $this->gauge('redis_used_memory_bytes', 'Memory used by the Redis server.', $samples('used_memory')),
+            $this->gauge('redis_maxmemory_bytes', 'Memory limit of the Redis server, 0 when it has none.', $samples('maxmemory')),
+            $this->counter('redis_evicted_keys_total', 'Keys the Redis server evicted since it started.', $samples('evicted_keys')),
+        ];
+    }
+
+    /**
+     * Get the metric families of the sizes of the payloads pushed over the trends window.
+     *
+     * @return array<int, array{name: string, type: string, help: string, samples: array}>
+     */
+    protected function payloadFamilies()
+    {
+        $jobs = PayloadSizes::enabled()
+            ? collect(app(PayloadSizeRepository::class)->sizes()['jobs'] ?? [])->sortBy('name')->values()
+            : collect();
+
+        return [
+            $this->gauge('job_payload_bytes_max', 'Largest payload pushed for the job class over the trends window.', $jobs
+                ->map(fn ($job) => [['job_class' => (string) $job['name']], (int) $job['max']])
                 ->all()),
         ];
     }

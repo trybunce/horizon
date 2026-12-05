@@ -6,10 +6,13 @@ import metrics from './screens/metrics/index.vue';
 import metricsJobs from './screens/metrics/jobs.vue';
 import metricsQueues from './screens/metrics/queues.vue';
 import metricsPreview from './screens/metrics/preview.vue';
+import redis from './screens/redis/index.vue';
 import recentJobs from './screens/recentJobs/index.vue';
 import recentJobsJob from './screens/recentJobs/job.vue';
 import failedJobs from './screens/failedJobs/index.vue';
 import failedJobsJob from './screens/failedJobs/job.vue';
+import failedGroups from './screens/failedJobs/groups.vue';
+import failedGroupsGroup from './screens/failedJobs/group.vue';
 import batches from './screens/batches/index.vue';
 import batchesPreview from './screens/batches/preview.vue';
 import locks from './screens/locks/index.vue';
@@ -77,6 +80,12 @@ export default [
     },
 
     {
+        path: '/redis',
+        name: 'redis',
+        component: redis,
+    },
+
+    {
         path: '/jobs/:type',
         children: [
             {
@@ -110,6 +119,16 @@ export default [
                 path: '',
                 name: 'failed-jobs',
                 component: failedJobs,
+            },
+            {
+                path: 'groups',
+                name: 'failed-groups',
+                component: failedGroups,
+            },
+            {
+                path: 'groups/:fingerprint',
+                name: 'failed-groups-preview',
+                component: failedGroupsGroup,
             },
             {
                 path: ':jobId',

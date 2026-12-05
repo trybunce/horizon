@@ -20,6 +20,7 @@ trait ServiceBindings
         JobResourceMeter::class,
         Listeners\RunAlertChecks::class,
         Listeners\SampleInsights::class,
+        Listeners\SampleRedisInsight::class,
         Locks\DebouncedJobs::class,
         Listeners\TrimRecentJobs::class,
         Listeners\TrimFailedJobs::class,
@@ -31,11 +32,14 @@ trait ServiceBindings
         Stopwatch::class,
 
         // Repository services...
+        Contracts\FailureGroupRepository::class => Repositories\RedisFailureGroupRepository::class,
         Contracts\InsightsRepository::class => Repositories\RedisInsightsRepository::class,
         Contracts\JobRepository::class => Repositories\RedisJobRepository::class,
         Contracts\MasterSupervisorRepository::class => Repositories\RedisMasterSupervisorRepository::class,
         Contracts\MetricsRepository::class => Repositories\RedisMetricsRepository::class,
+        Contracts\PayloadSizeRepository::class => Repositories\RedisPayloadSizeRepository::class,
         Contracts\ProcessRepository::class => Repositories\RedisProcessRepository::class,
+        Contracts\RedisInsightRepository::class => Repositories\RedisRedisInsightRepository::class,
         Contracts\ScheduleRepository::class => Repositories\RedisScheduleRepository::class,
         Contracts\SupervisorRepository::class => Repositories\RedisSupervisorRepository::class,
         Contracts\TagRepository::class => Repositories\RedisTagRepository::class,

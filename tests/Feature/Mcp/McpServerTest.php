@@ -24,8 +24,8 @@ class McpServerTest extends McpTestCase
         $tools = collect(HorizonServer::tools()->items());
 
         $this->assertEqualsCanonicalizing([
-            'queue-overview', 'list-supervisors', 'list-jobs', 'get-job',
-            'get-metrics', 'get-trends', 'list-batches', 'get-batch',
+            'queue-overview', 'list-supervisors', 'list-jobs', 'list-failure-groups', 'get-job',
+            'get-metrics', 'get-trends', 'list-batches', 'get-batch', 'get-redis-insight',
         ], $tools->pluck('name')->all());
 
         $this->assertTrue($tools->every(fn ($tool) => ($tool['annotations']['readOnlyHint'] ?? false) === true));
