@@ -37,7 +37,7 @@ class RecordFailureGroup
      */
     public function handle(JobFailed $event)
     {
-        if (! $event->exception instanceof Throwable) {
+        if (! config('horizon.failure_groups.enabled', true) || ! $event->exception instanceof Throwable) {
             return;
         }
 

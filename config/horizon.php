@@ -188,10 +188,12 @@ return [
     | and the like are replaced, thrown from the same line of your code.
     | Add patterns to replace more of the message; they run in order
     | after the built-in ones, e.g. '/order #\w+/i' => 'order #{id}'.
+    | Disable this to stop grouping failures; the groups expire later.
     |
     */
 
     'failure_groups' => [
+        'enabled' => env('HORIZON_FAILURE_GROUPS', true),
         'normalizers' => [
             // '/order #\w+/i' => 'order #{id}',
         ],

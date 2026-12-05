@@ -58,6 +58,16 @@ class FailureGroupsTest extends IntegrationTest
         $this->assertSame(2, Redis::connection('horizon')->zcard('failure_groups'));
     }
 
+    public function test_nothing_is_grouped_when_failure_groups_are_disabled()
+    {
+        config(['horizon.failure_groups.enabled' => false]);
+
+        $this->failJob(new Jobs\DeclinedChargeJob(1));
+
+        $this->assertSame(1, $this->failedJobs());
+        $this->assertSame(0, Redis::connection('horizon')->zcard('failure_groups'));
+    }
+
     public function test_groups_expire_after_the_failed_job_retention()
     {
         config(['horizon.trim.failed' => 60]);
