@@ -57,6 +57,7 @@ Route::prefix('api')->group(function () {
 
     // Redis Insight Routes...
     Route::get('/redis', 'RedisInsightController@index')->name('horizon.redis.index');
+    Route::get('/payloads', 'PayloadSizesController@index')->name('horizon.payloads.index');
 
     // Alert Routes...
     Route::get('/alerts', 'AlertsController@index')->name('horizon.alerts.index');
