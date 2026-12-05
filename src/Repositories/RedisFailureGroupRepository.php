@@ -265,6 +265,25 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Count the groups that are open and resolved.
+     *
+     * Groups that expired before they were trimmed are not counted.
+     *
+     * @return array{open: int, resolved: int}
+     */
+    public function counts()
+    {
+        $since = CarbonImmutable::now()->getTimestamp() - $this->retention();
+
+        [$total, $resolved] = array_map('intval', array_values($this->pipeline(function ($pipe) use ($since) {
+            $pipe->zcount('failure_groups', $since, '+inf');
+            $pipe->zcount('failure_groups:resolved', $since, '+inf');
+        })));
+
+        return ['open' => max(0, $total - $resolved), 'resolved' => $resolved];
+    }
+
+    /**
      * Get the open groups that started, or came back after they were resolved, at or after the given UNIX time.
      *
      * @param  int  $timestamp

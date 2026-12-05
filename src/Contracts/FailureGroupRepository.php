@@ -66,6 +66,13 @@ interface FailureGroupRepository
     public function failures(array $ids);
 
     /**
+     * Count the groups that are open and resolved.
+     *
+     * @return array{open: int, resolved: int}
+     */
+    public function counts();
+
+    /**
      * Get the open groups that started, or came back after they were resolved, at or after the given UNIX time.
      *
      * @param  int  $timestamp
