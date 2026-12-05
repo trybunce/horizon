@@ -32,6 +32,8 @@ class MoveJobsController extends Controller
     /**
      * Move the jobs waiting on the given queue onto another queue.
      *
+     * The move is allowed when no supervisor works the target queue, which the response tells.
+     *
      * @param  \Illuminate\Http\Request  $request
      * @param  string  $connection
      * @param  string  $queue
@@ -50,8 +52,10 @@ class MoveJobsController extends Controller
             'dry_run' => ['nullable', 'boolean'],
         ]);
 
+        $toConnection = $data['to_connection'] ?? $connection;
+
         try {
-            $result = $this->mover->move($connection, $queue, $data['to_connection'] ?? $connection, $data['to_queue'], [
+            $result = $this->mover->move($connection, $queue, $toConnection, $data['to_queue'], [
                 'source' => $data['source'] ?? 'ready',
                 'limit' => $data['limit'] ?? null,
                 'ids' => $data['ids'] ?? null,
@@ -64,6 +68,6 @@ class MoveJobsController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json($result);
+        return response()->json($result + ['unserved' => ! $this->mover->served($toConnection, $data['to_queue'])]);
     }
 }

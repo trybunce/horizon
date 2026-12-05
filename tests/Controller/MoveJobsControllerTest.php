@@ -66,6 +66,37 @@ class MoveJobsControllerTest extends ControllerTest
         $this->assertSame(1, Redis::connection()->llen('queues:default'));
     }
 
+    public function test_the_response_tells_when_no_supervisor_works_the_target_queue()
+    {
+        config([
+            'horizon.env' => 'production',
+            'horizon.defaults' => [],
+            'horizon.environments' => [
+                'production' => [
+                    'supervisor-1' => ['connection' => 'redis', 'queue' => ['default', 'low'], 'maxProcesses' => 1],
+                ],
+            ],
+        ]);
+
+        Queue::push(new BasicJob);
+        Queue::push(new BasicJob);
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/queues/redis/default/move', ['to_queue' => 'low', 'limit' => 1])
+            ->assertOk()
+            ->assertJson(['moved' => 1, 'unserved' => false]);
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/queues/redis/default/move', ['to_queue' => 'nowhere', 'dry_run' => true])
+            ->assertOk()
+            ->assertJson(['moved' => 1, 'dry_run' => true, 'unserved' => true]);
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/queues/redis/default/move', ['to_queue' => 'nowhere'])
+            ->assertOk()
+            ->assertJson(['moved' => 1, 'unserved' => true]);
+    }
+
     public function test_moves_are_logged_with_the_dashboard_user()
     {
         Queue::push(new BasicJob);

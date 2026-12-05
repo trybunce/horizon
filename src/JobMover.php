@@ -5,6 +5,7 @@ namespace Laravel\Horizon;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use InvalidArgumentException;
+use Laravel\Horizon\Alerts\Fleet;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Events\JobsMoved;
 
@@ -190,6 +191,18 @@ class JobMover
             'dry_run' => true,
             'sample' => $sample,
         ];
+    }
+
+    /**
+     * Determine if a supervisor of this environment's configuration works the given queue.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @return bool
+     */
+    public function served($connection, $queue)
+    {
+        return in_array($connection.':'.$queue, app(Fleet::class)->servedQueues(), true);
     }
 
     /**
