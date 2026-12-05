@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon\Tests\Controller;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Tests\ControllerTest;
@@ -82,6 +83,46 @@ class FailedJobExportControllerTest extends ControllerTest
         $this->assertSame([$id, 'RuntimeException', 'Card for invoice 1 was declined', ''], [$rows[1][0], $rows[1][5], $rows[1][6], $rows[1][8]]);
     }
 
+    public function test_the_export_can_be_filtered_by_group_job_queue_and_time_failed()
+    {
+        $this->travelTo(CarbonImmutable::now()->subMinutes(5));
+        $old = $this->failJob(new DeclinedChargeJob(1));
+        $this->travelBack();
+        $declined = $this->failJob(new DeclinedChargeJob(2));
+        $billing = $this->failJob(new DeclinedChargeJob(3), 'billing');
+        $failing = $this->failJob(new FailingJob);
+
+        $fingerprint = Redis::connection('horizon')->hget($declined, 'fingerprint');
+
+        $export = fn ($query) => array_column(array_slice($this->csv($this->actingAs(new Fakes\User)
+            ->get('/horizon/api/jobs/failed/export?'.$query)
+            ->assertOk()
+            ->streamedContent()), 1), 0);
+
+        $this->assertEqualsCanonicalizing([$old, $declined, $billing], $export('group='.$fingerprint));
+        $this->assertEqualsCanonicalizing([$declined, $billing], $export('group='.$fingerprint.'&since='.(CarbonImmutable::now()->getTimestamp() - 60)));
+        $this->assertSame([$billing], $export('group='.$fingerprint.'&queue=billing'));
+        $this->assertSame([$failing], $export('job=failingjob'));
+        $this->assertSame([$billing], $export('queue=billing'));
+        $this->assertSame([], $export('group='.sha1('missing')));
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/jobs/failed/export?group=missing')->assertStatus(422);
+    }
+
+    public function test_the_export_since_a_time_stops_at_the_first_older_failed_job()
+    {
+        $old = $this->failJob(new DeclinedChargeJob(1));
+        Redis::connection('horizon')->hset($old, 'failed_at', CarbonImmutable::now()->subHour()->getTimestamp());
+        $recent = $this->failJob(new DeclinedChargeJob(2));
+
+        $rows = $this->csv($this->actingAs(new Fakes\User)
+            ->get('/horizon/api/jobs/failed/export?since='.(CarbonImmutable::now()->getTimestamp() - 60))
+            ->assertOk()
+            ->streamedContent());
+
+        $this->assertSame([$recent], array_column(array_slice($rows, 1), 0));
+    }
+
     public function test_the_export_is_limited()
     {
         foreach (range(1, 3) as $invoice) {
@@ -97,16 +138,17 @@ class FailedJobExportControllerTest extends ControllerTest
     }
 
     /**
-     * Push the given job onto the default queue and run it until it fails.
+     * Push the given job onto the given queue and run it until it fails.
      *
      * @param  mixed  $job
+     * @param  string  $queue
      * @return string
      */
-    protected function failJob($job)
+    protected function failJob($job, $queue = 'default')
     {
-        $id = Queue::push($job);
+        $id = Queue::push($job, '', $queue);
 
-        $this->work();
+        $this->worker()->runNextJob('redis', $queue, $this->workerOptions());
 
         return $id;
     }

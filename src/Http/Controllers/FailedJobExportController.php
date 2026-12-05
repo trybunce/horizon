@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -63,7 +64,9 @@ class FailedJobExportController extends Controller
     /**
      * Stream the failed jobs, newest first, as a CSV or JSON file.
      *
-     * The raw payload is never exported, only the arguments captured and masked at dispatch.
+     * The jobs may be filtered by failure group, part of the job name, queue, and the UNIX time
+     * since which they failed. The raw payload is never exported, only the arguments captured
+     * and masked at dispatch.
      *
      * @param  \Illuminate\Http\Request  $request
      * @return \Symfony\Component\HttpFoundation\StreamedResponse
@@ -72,12 +75,25 @@ class FailedJobExportController extends Controller
     {
         $validated = $request->validate([
             'format' => ['nullable', Rule::in(['csv', 'json'])],
+            'group' => ['nullable', 'string', 'regex:/^[0-9a-f]{40}$/'],
+            'job' => ['nullable', 'string', 'max:255'],
+            'queue' => ['nullable', 'string', 'max:255'],
+            'since' => ['nullable', 'integer', 'min:0'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:'.static::MAX_LIMIT],
         ]);
 
         $format = $validated['format'] ?? 'csv';
 
-        $rows = $this->rows((int) ($validated['limit'] ?? static::DEFAULT_LIMIT));
+        $filters = array_filter(
+            collect($validated)->only(['job', 'queue', 'since'])->all(),
+            fn ($value) => $value !== null && $value !== ''
+        );
+
+        $limit = (int) ($validated['limit'] ?? static::DEFAULT_LIMIT);
+
+        $rows = isset($validated['group'])
+            ? $this->groupRows($validated['group'], $filters, $limit)
+            : $this->rows($filters, $limit);
 
         return response()->streamDownload(
             fn () => $format === 'json' ? $this->writeJson($rows) : $this->writeCsv($rows),
@@ -125,19 +141,56 @@ class FailedJobExportController extends Controller
     }
 
     /**
-     * Get the rows of the failed jobs to export, newest first.
+     * Get the rows of the failed jobs matching the filters, newest first.
      *
+     * @param  array{job?: string, queue?: string, since?: int}  $filters
      * @param  int  $limit
      * @return \Generator<int, array>
      */
-    protected function rows($limit)
+    protected function rows(array $filters, $limit)
     {
         $exported = 0;
         $total = $this->jobs->totalFailed();
 
         // The failed job list may hold jobs that expired, so every page moves on by a full page...
-        for ($offset = 0; $offset < $total && $exported < $limit; $offset += 50) {
+        for ($offset = 0; $offset < $total; $offset += 50) {
             $jobs = $this->jobs->getFailed($offset - 1)->all();
+
+            $failures = $this->groups->failures(array_map(fn ($job) => $job->id, $jobs));
+
+            foreach ($jobs as $job) {
+                // The jobs are listed in the order they failed, so the rest failed earlier...
+                if (isset($filters['since']) && (float) $job->failed_at < $filters['since']) {
+                    return;
+                }
+
+                if (! $this->matches($job, $filters)) {
+                    continue;
+                }
+
+                yield $this->row($job, $failures[$job->id]);
+
+                if (++$exported >= $limit) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Get the rows of the failed jobs of the given group matching the filters, newest first.
+     *
+     * @param  string  $fingerprint
+     * @param  array{job?: string, queue?: string, since?: int}  $filters
+     * @param  int  $limit
+     * @return \Generator<int, array>
+     */
+    protected function groupRows($fingerprint, array $filters, $limit)
+    {
+        $exported = 0;
+
+        for ($offset = 0; ! empty($ids = $this->groups->jobIds($fingerprint, $offset, 500, $filters['since'] ?? null)); $offset += 500) {
+            $jobs = $this->jobs->getJobs($ids)->filter(fn ($job) => $job->status === 'failed' && $this->matches($job, $filters))->all();
 
             $failures = $this->groups->failures(array_map(fn ($job) => $job->id, $jobs));
 
@@ -149,6 +202,19 @@ class FailedJobExportController extends Controller
                 }
             }
         }
+    }
+
+    /**
+     * Determine if the given job matches the job name and queue filters.
+     *
+     * @param  object  $job
+     * @param  array{job?: string, queue?: string}  $filters
+     * @return bool
+     */
+    protected function matches($job, array $filters)
+    {
+        return (! isset($filters['job']) || Str::contains((string) $job->name, $filters['job'], true)) &&
+            (! isset($filters['queue']) || $job->queue === $filters['queue']);
     }
 
     /**
