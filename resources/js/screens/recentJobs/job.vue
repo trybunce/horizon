@@ -16,6 +16,10 @@
                         Perform Now
                     </button>
 
+                    <button v-if="ready && canPerform" class="btn btn-secondary btn-sm me-2" :disabled="busy" @click="$refs.rescheduleJob.open(job)">
+                        Reschedule
+                    </button>
+
                     <button v-if="ready && canDelete" class="btn btn-danger btn-sm me-3" :disabled="busy" @click="deleteJob">
                         Delete
                     </button>
@@ -69,6 +73,11 @@
                     <div class="col">{{delayed}}</div>
                 </div>
 
+                <div class="row mb-2" v-if="canPerform">
+                    <div class="col-md-2 text-muted">Runs At</div>
+                    <div class="col">{{ readableTimestamp(job.available_at) }}</div>
+                </div>
+
                 <div class="row">
                     <div class="col-md-2 text-muted">Completed</div>
                     <div class="col" v-if="job.completed_at">{{readableTimestamp(job.completed_at)}}</div>
@@ -107,6 +116,8 @@
             </div>
         </div>
 
+        <reschedule-job ref="rescheduleJob" @rescheduled="jobRescheduled"></reschedule-job>
+
         <div class="card overflow-hidden mt-4" v-if="ready && job.payload.tags.length">
             <div class="card-header d-flex align-items-center justify-content-between">
                 <h2 class="h6 m-0">Tags</h2>
@@ -128,11 +139,13 @@
     import moment from 'moment-timezone';
     import StackTrace from './../../components/Stacktrace.vue';
     import PreviousAttempts from './../../components/PreviousAttempts.vue';
+    import RescheduleJob from './reschedule-job.vue';
 
     export default {
         components: {
             'stack-trace': StackTrace,
             'previous-attempts': PreviousAttempts,
+            'reschedule-job': RescheduleJob,
         },
 
         data() {
@@ -263,6 +276,15 @@
                     })
                     .catch(error => this.showRequestError(error))
                     .finally(() => this.busy = false);
+            },
+
+            /**
+             * Reload the rescheduled job, which is no longer delayed when it was rescheduled to run now.
+             */
+            jobRescheduled(job, result) {
+                this.performed = result.performed;
+
+                this.loadJob(this.job.id);
             },
 
             /**
