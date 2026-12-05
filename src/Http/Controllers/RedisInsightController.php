@@ -32,14 +32,15 @@ class RedisInsightController extends Controller
      * Get the latest sample of the Redis servers Horizon uses.
      *
      * Each server comes with its memory against its limit and the assessment of its eviction
-     * policy, followed by the families of Horizon's keys and the bytes of each queue.
+     * policy, followed by the families of Horizon's keys, the bytes of each queue and the
+     * memory and evictions of each server over the trends window.
      *
      * @return array
      */
     public function index()
     {
         if (! Sampler::enabled()) {
-            return ['enabled' => false, 'interval' => Sampler::interval(), 'sampled_at' => null, 'connections' => [], 'keyspace' => null, 'queues' => []];
+            return ['enabled' => false, 'interval' => Sampler::interval(), 'sampled_at' => null, 'connections' => [], 'keyspace' => null, 'queues' => [], 'trends' => null];
         }
 
         $latest = $this->insights->latest();
@@ -51,6 +52,7 @@ class RedisInsightController extends Controller
             'connections' => array_map(fn ($connection) => Report::connection($connection), $latest['connections'] ?? []),
             'keyspace' => $latest['keyspace'] ?? null,
             'queues' => $latest['queues'] ?? [],
+            'trends' => $this->insights->trends(),
         ];
     }
 }

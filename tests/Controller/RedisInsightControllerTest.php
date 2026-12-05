@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon\Tests\Controller;
 
+use Illuminate\Support\Carbon;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\RedisInsight\Sampler;
@@ -13,7 +14,25 @@ class RedisInsightControllerTest extends ControllerTest
     {
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/redis')
             ->assertOk()
-            ->assertExactJson(['enabled' => true, 'interval' => 300, 'sampled_at' => null, 'connections' => [], 'keyspace' => null, 'queues' => []]);
+            ->assertJson(['enabled' => true, 'interval' => 300, 'sampled_at' => null, 'connections' => [], 'keyspace' => null, 'queues' => []])
+            ->assertJsonPath('trends.connections', []);
+    }
+
+    public function test_the_memory_and_evictions_over_the_trends_window_are_reported()
+    {
+        config(['horizon.trends' => ['interval' => 60, 'retention' => 3]]);
+
+        $this->travelTo(Carbon::createFromTimestamp(1700000000));
+        resolve(RedisInsightRepository::class)->record(['sampled_at' => 1700000000, 'connections' => [$this->server('horizon', ['used_memory' => 100, 'maxmemory' => 0, 'evicted_keys' => 4])]]);
+
+        $this->travelTo(Carbon::createFromTimestamp(1700000300));
+        resolve(RedisInsightRepository::class)->record(['sampled_at' => 1700000300, 'connections' => [$this->server('horizon', ['used_memory' => 200, 'maxmemory' => 0, 'evicted_keys' => 9])]]);
+
+        $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/redis')->assertOk();
+
+        $response->assertJsonPath('trends.labels', [1699992000, 1699995600, 1699999200]);
+        $response->assertJsonPath('trends.connections.horizon.used_memory', [null, null, 200]);
+        $response->assertJsonPath('trends.connections.horizon.evicted', [null, null, 5]);
     }
 
     public function test_the_latest_sample_is_reported_with_the_memory_and_the_eviction_policy()
