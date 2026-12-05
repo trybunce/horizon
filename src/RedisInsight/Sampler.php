@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Arr;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
+use Throwable;
 
 class Sampler
 {
@@ -89,18 +90,46 @@ class Sampler
     /**
      * Sample the INFO of the given server.
      *
+     * A server whose INFO can not be read, such as a managed server that does not allow it, is
+     * marked unavailable with the reason.
+     *
      * @param  array  $server
      * @return array
      */
     protected function sampleServer(array $server)
     {
-        $nodes = (new RedisClient($this->redis->connection($server['redis'])))->info();
+        try {
+            $nodes = (new RedisClient($this->redis->connection($server['redis'])))->info();
+        } catch (Throwable $e) {
+            return $this->unavailable($server, Failure::describe('INFO', $e));
+        }
+
+        if (empty($nodes) || collect($nodes)->contains(fn ($info) => ! is_array($info) && ! is_string($info))) {
+            return $this->unavailable($server, 'INFO returned nothing');
+        }
 
         return Arr::except($server, 'redis') + [
             'available' => true,
             'unavailable' => null,
             'nodes' => count($nodes),
-            'info' => RedisInfo::parse($nodes[0] ?? null),
+            'info' => RedisInfo::parse($nodes[0]),
+        ];
+    }
+
+    /**
+     * Mark the given server unavailable for the given reason.
+     *
+     * @param  array  $server
+     * @param  string  $reason
+     * @return array
+     */
+    protected function unavailable(array $server, $reason)
+    {
+        return Arr::except($server, 'redis') + [
+            'available' => false,
+            'unavailable' => $reason,
+            'nodes' => null,
+            'info' => null,
         ];
     }
 }

@@ -3,17 +3,21 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Events\MasterSupervisorLooped;
 use Laravel\Horizon\Listeners\SampleRedisInsight;
 use Laravel\Horizon\MasterSupervisor;
+use Laravel\Horizon\RedisInsight\Connections;
 use Laravel\Horizon\RedisInsight\RedisInfo;
 use Laravel\Horizon\RedisInsight\Sampler;
 use Laravel\Horizon\Tests\Feature\Concerns\SwitchesRedisClients;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Mockery;
+use Orchestra\Testbench\Attributes\DefineEnvironment;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 class RedisInsightSamplingTest extends IntegrationTest
 {
@@ -63,6 +67,49 @@ class RedisInsightSamplingTest extends IntegrationTest
         $this->assertIsString($connection['info']['maxmemory_policy']);
         $this->assertMatchesRegularExpression('/^\d+\.\d+/', $connection['info']['redis_version']);
         $this->assertGreaterThanOrEqual(1, $connection['info']['connected_clients']);
+    }
+
+    #[DataProvider('redisClients')]
+    #[DefineEnvironment('queuesOnUnreachableServer')]
+    public function test_a_server_that_can_not_be_reached_is_unavailable($client)
+    {
+        $this->useRedisClient($client);
+
+        resolve(Sampler::class)->sample();
+
+        $connections = resolve(RedisInsightRepository::class)->latest()['connections'];
+
+        $this->assertSame(['horizon', 'down'], array_column($connections, 'name'));
+        $this->assertTrue($connections[0]['available']);
+        $this->assertSame([false, null, null], [$connections[1]['available'], $connections[1]['info'], $connections[1]['nodes']]);
+        $this->assertMatchesRegularExpression('/^INFO failed \(\w+\)$/', $connections[1]['unavailable']);
+        $this->assertStringNotContainsString('127.0.0.1', json_encode($connections));
+    }
+
+    public function test_a_server_that_refuses_info_is_unavailable_with_the_error_code()
+    {
+        $connection = Mockery::mock();
+        $connection->shouldReceive('info')->andThrow(new RuntimeException("NOPERM User default has no permissions to run the 'info' command"));
+
+        $redis = Mockery::mock(RedisFactory::class);
+        $redis->shouldReceive('connection')->with('horizon')->andReturn($connection);
+
+        (new Sampler($redis, new Connections, resolve(RedisInsightRepository::class)))->sample();
+
+        $this->assertSame('INFO failed (NOPERM)', resolve(RedisInsightRepository::class)->latest()['connections'][0]['unavailable']);
+    }
+
+    public function test_a_server_that_answers_info_with_nothing_is_unavailable()
+    {
+        $connection = Mockery::mock();
+        $connection->shouldReceive('info')->andReturn(false);
+
+        $redis = Mockery::mock(RedisFactory::class);
+        $redis->shouldReceive('connection')->with('horizon')->andReturn($connection);
+
+        (new Sampler($redis, new Connections, resolve(RedisInsightRepository::class)))->sample();
+
+        $this->assertSame('INFO returned nothing', resolve(RedisInsightRepository::class)->latest()['connections'][0]['unavailable']);
     }
 
     public function test_the_sample_holds_no_paths_or_hosts()
@@ -129,6 +176,22 @@ class RedisInsightSamplingTest extends IntegrationTest
         resolve(Sampler::class)->sample();
 
         $this->assertEqualsWithDelta(7200, Redis::connection('horizon')->ttl('redis_insight:latest'), 5);
+    }
+
+    /**
+     * Make the configured supervisors work queues on a Redis server that can not be reached.
+     *
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return void
+     */
+    protected function queuesOnUnreachableServer($app)
+    {
+        $app['config']->set([
+            'horizon.env' => 'production',
+            'horizon.environments' => ['production' => ['supervisor-1' => ['connection' => 'down', 'queue' => ['default'], 'maxProcesses' => 1]]],
+            'queue.connections.down' => ['driver' => 'redis', 'connection' => 'down', 'queue' => 'default'],
+            'database.redis.down' => ['host' => '127.0.0.1', 'port' => 1, 'database' => 0, 'timeout' => 1],
+        ]);
     }
 
     /**
