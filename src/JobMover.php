@@ -63,14 +63,16 @@ class JobMover
     /**
      * Move the jobs waiting on the given queue onto another queue, ready jobs before delayed jobs.
      *
-     * Given "ids", only those jobs are moved, in the given order. Jobs that are no longer waiting on
-     * the queue by then are skipped. The "origin" and "user" options tell who moved the jobs.
+     * Given "ids", only those jobs are moved, in the given order. Given a "name", only the jobs whose
+     * class name or arguments match the search are moved, looking at no more than the configured
+     * number of jobs of each source. Jobs that are no longer waiting on the queue by then are
+     * skipped. The "origin" and "user" options tell who moved the jobs.
      *
      * @param  string  $connection
      * @param  string  $from
      * @param  string  $toConnection
      * @param  string  $to
-     * @param  array{source?: string, limit?: int|null, ids?: array<int, string>|null, origin?: string|null, user?: mixed}  $options
+     * @param  array{source?: string, limit?: int|null, ids?: array<int, string>|null, name?: string|null, origin?: string|null, user?: mixed}  $options
      * @return array{moved: int, skipped: int, dry_run: bool}
      *
      * @throws \InvalidArgumentException
@@ -83,14 +85,32 @@ class JobMover
 
         $limit = $this->limit($options['limit'] ?? null);
 
+        $search = filled($options['name'] ?? null) ? new JobSearch($options['name']) : null;
+
         if (isset($options['ids'])) {
             $ids = array_values(array_unique((array) $options['ids']));
 
+            $payloads = $this->waitingPayloads($ids, $connection, $from);
+
             $moved = $this->moveExactly(
-                $source, $from, $target, $to, $types, array_slice($this->waitingPayloads($ids, $connection, $from), 0, $limit), $options
+                $source, $from, $target, $to, $types, array_slice($search ? $this->matching($payloads, $search) : $payloads, 0, $limit), $options
             );
 
             return ['moved' => $moved, 'skipped' => count($ids) - $moved, 'dry_run' => false];
+        }
+
+        if ($search) {
+            $matched = $moved = 0;
+
+            foreach ($types as $type) {
+                $payloads = $this->scan($source, $from, $type, $search, $limit - $matched);
+
+                $matched += count($payloads);
+
+                $moved += count($this->moveInChunks($source, $from, $target, $to, $type, $payloads, $options));
+            }
+
+            return ['moved' => $moved, 'skipped' => $matched - $moved, 'dry_run' => false];
         }
 
         $moved = 0;
@@ -261,6 +281,73 @@ class JobMover
         }
 
         return $moved;
+    }
+
+    /**
+     * Find up to the given number of jobs of the given type that match the search, front of the queue first.
+     *
+     * The queue is read a chunk at a time and no more than the configured number of jobs are looked at.
+     *
+     * @param  \Laravel\Horizon\RedisQueue  $source
+     * @param  string  $queue
+     * @param  string  $type  "ready" or "delayed"
+     * @param  \Laravel\Horizon\JobSearch  $search
+     * @param  int  $limit
+     * @return array<int, string>
+     */
+    protected function scan(RedisQueue $source, $queue, $type, JobSearch $search, $limit)
+    {
+        $matches = [];
+
+        $maxScan = max(1, (int) config('horizon.move.max_scan', 50000));
+
+        for ($start = 0; $start < $maxScan && count($matches) < $limit; $start += $this->chunkSize()) {
+            $stop = min($start + $this->chunkSize(), $maxScan) - 1;
+
+            $payloads = $type === 'delayed'
+                ? $source->delayedPayloads($queue, $start, $stop)
+                : $source->readyPayloads($queue, $start, $stop);
+
+            array_push($matches, ...$this->matching($payloads, $search));
+
+            if (count($payloads) < $stop - $start + 1) {
+                break;
+            }
+        }
+
+        return array_slice($matches, 0, $limit);
+    }
+
+    /**
+     * Get the given raw payloads whose job class name or stored arguments match the search.
+     *
+     * @param  array<int, string>  $payloads
+     * @param  \Laravel\Horizon\JobSearch  $search
+     * @return array<int, string>
+     */
+    protected function matching(array $payloads, JobSearch $search)
+    {
+        $jobs = [];
+
+        foreach ($payloads as $payload) {
+            if (is_array($job = json_decode($payload, true))) {
+                $jobs[] = [$payload, (string) ($job['displayName'] ?? ''), (string) ($job['uuid'] ?? $job['id'] ?? '')];
+            }
+        }
+
+        $arguments = method_exists($this->jobs, 'storedArguments')
+            ? $this->jobs->storedArguments(array_values(array_filter(array_column($jobs, 2))))
+            : [];
+
+        $matches = [];
+
+        foreach ($jobs as [$payload, $name, $id]) {
+            if ($search->matches($name, json_decode($arguments[$id] ?? 'null', true))) {
+                $matches[] = $payload;
+            }
+        }
+
+        return $matches;
     }
 
     /**

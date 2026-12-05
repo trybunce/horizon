@@ -506,21 +506,34 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     {
         $records = array_values(array_filter($jobs, fn ($job) => $job && is_string($job->id)));
 
-        if (empty($records)) {
-            return $jobs;
-        }
+        $arguments = $this->storedArguments(array_map(fn ($job) => $job->id, $records));
 
-        $arguments = array_values($this->pipeline(function ($pipe) use ($records) {
-            foreach ($records as $job) {
-                $pipe->hget($job->id, 'arguments');
-            }
-        }));
-
-        foreach ($records as $index => $job) {
-            $job->arguments = is_string($arguments[$index] ?? null) ? $arguments[$index] : null;
+        foreach ($records as $job) {
+            $job->arguments = $arguments[$job->id] ?? null;
         }
 
         return $jobs;
+    }
+
+    /**
+     * Get the JSON encoded arguments stored with the given jobs, keyed by job ID.
+     *
+     * @param  array<int, string>  $ids
+     * @return array<string, string|null>
+     */
+    public function storedArguments(array $ids)
+    {
+        if (empty($ids = array_values(array_unique($ids)))) {
+            return [];
+        }
+
+        $arguments = array_values($this->pipeline(function ($pipe) use ($ids) {
+            foreach ($ids as $id) {
+                $pipe->hget($id, 'arguments');
+            }
+        }));
+
+        return array_combine($ids, array_map(fn ($value) => is_string($value) ? $value : null, array_pad($arguments, count($ids), null)));
     }
 
     /**

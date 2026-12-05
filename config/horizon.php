@@ -199,12 +199,14 @@ return [
     |
     | Jobs waiting on a queue may be moved onto another queue from the queue
     | screen of the dashboard or with the "horizon:move" command. They are
-    | moved in chunks of this many jobs, so Redis is never blocked long.
+    | moved in chunks, so Redis is never blocked long. A move filtered by
+    | job name looks at no more than "max_scan" jobs of the queue.
     |
     */
 
     'move' => [
         'chunk' => 500,
+        'max_scan' => 50000,
     ],
 
     /*

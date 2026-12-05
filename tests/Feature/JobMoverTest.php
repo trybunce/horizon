@@ -107,6 +107,74 @@ class JobMoverTest extends IntegrationTest
         $this->assertSame(0, Redis::connection()->llen('queues:low'));
     }
 
+    public function test_only_jobs_matching_the_name_are_moved()
+    {
+        $first = Queue::push(new Jobs\BasicJob);
+        $matching = Queue::push(new Jobs\ConditionallyFailingJob);
+        $second = Queue::push(new Jobs\BasicJob);
+        $delayed = Queue::later(60, new Jobs\ConditionallyFailingJob);
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both', 'name' => 'conditionally']);
+
+        $this->assertSame(['moved' => 2, 'skipped' => 0, 'dry_run' => false], $result);
+        $this->assertSame([$matching], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+        $this->assertSame([$delayed], $this->ids(Redis::connection()->zrange('queues:low:delayed', 0, -1)));
+        $this->assertSame([$first, $second], $this->ids(Redis::connection()->lrange('queues:default', 0, -1)));
+    }
+
+    public function test_jobs_can_be_moved_by_their_arguments()
+    {
+        Queue::push(new Jobs\JobWithArguments('INV-1', 10, 'secret'));
+        $matching = Queue::push(new Jobs\JobWithArguments('INV-2', 20, 'secret'));
+
+        $this->mover()->move('redis', 'default', 'redis', 'low', ['name' => 'invoice: INV-2']);
+
+        $this->assertSame([$matching], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+    }
+
+    public function test_the_queue_is_searched_a_chunk_at_a_time_up_to_the_limit()
+    {
+        config(['horizon.move.chunk' => 2]);
+
+        $ids = [];
+
+        foreach ([0, 1, 0, 0, 1, 1] as $matches) {
+            $ids[] = Queue::push($matches ? new Jobs\ConditionallyFailingJob : new Jobs\BasicJob);
+        }
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['name' => 'conditionally', 'limit' => 2]);
+
+        $this->assertSame(2, $result['moved']);
+        $this->assertSame([$ids[1], $ids[4]], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+    }
+
+    public function test_no_more_jobs_than_the_max_scan_are_searched()
+    {
+        config(['horizon.move.chunk' => 2, 'horizon.move.max_scan' => 3]);
+
+        $ids = [];
+
+        foreach ([0, 0, 1, 1] as $matches) {
+            $ids[] = Queue::push($matches ? new Jobs\ConditionallyFailingJob : new Jobs\BasicJob);
+        }
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['name' => 'conditionally']);
+
+        $this->assertSame(['moved' => 1, 'skipped' => 0, 'dry_run' => false], $result);
+        $this->assertSame([$ids[2]], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+    }
+
+    public function test_the_given_jobs_must_match_the_name_as_well()
+    {
+        $basic = Queue::push(new Jobs\BasicJob);
+        $matching = Queue::push(new Jobs\ConditionallyFailingJob);
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['ids' => [$basic, $matching], 'name' => 'conditionally']);
+
+        $this->assertSame(['moved' => 1, 'skipped' => 1, 'dry_run' => false], $result);
+        $this->assertSame([$matching], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+    }
+
     public function test_each_moved_chunk_is_announced()
     {
         config(['horizon.move.chunk' => 2]);
