@@ -74,6 +74,14 @@ interface FailureGroupRepository
     public function reopen($fingerprint);
 
     /**
+     * Delete the group with the given fingerprint, leaving its failed jobs alone.
+     *
+     * @param  string  $fingerprint
+     * @return void
+     */
+    public function delete($fingerprint);
+
+    /**
      * Get the start of each ten minute bucket of the last day and the failures of each group in them.
      *
      * @param  array<int, string>  $fingerprints

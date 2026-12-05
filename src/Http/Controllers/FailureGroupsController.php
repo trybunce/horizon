@@ -9,6 +9,7 @@ use Illuminate\Validation\ValidationException;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
+use Laravel\Horizon\Jobs\ForgetFailureGroup;
 use Laravel\Horizon\Jobs\RetryFailureGroup;
 
 class FailureGroupsController extends Controller
@@ -150,6 +151,33 @@ class FailureGroupsController extends Controller
         dispatch(new RetryFailureGroup($fingerprint, $since, $until));
 
         return response()->json(['queued' => $this->groups->countJobs($fingerprint, $since, $until)], 202);
+    }
+
+    /**
+     * Forget the given group and every one of its failed jobs, which can not be undone.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  string  $fingerprint
+     * @return array
+     */
+    public function destroy(Request $request, $fingerprint)
+    {
+        $this->findGroup($fingerprint);
+
+        return ['forgotten' => dispatch_sync(new ForgetFailureGroup($fingerprint, $this->actor($request)))];
+    }
+
+    /**
+     * Get the name of the user acting on the group.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @return string
+     */
+    protected function actor(Request $request)
+    {
+        $user = $request->user();
+
+        return (string) ($user?->email ?? $user?->name ?? $user?->getAuthIdentifier() ?? 'dashboard');
     }
 
     /**

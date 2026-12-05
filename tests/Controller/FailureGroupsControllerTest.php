@@ -3,14 +3,18 @@
 namespace Laravel\Horizon\Tests\Controller;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Jobs\RetryFailureGroup;
 use Laravel\Horizon\Tests\ControllerTest;
+use Laravel\Horizon\Tests\Feature\Jobs;
 use Laravel\Horizon\Tests\Feature\Jobs\DeclinedChargeJob;
 use RuntimeException;
 
@@ -261,6 +265,41 @@ class FailureGroupsControllerTest extends ControllerTest
         $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/missing/retry')->assertStatus(422);
     }
 
+    public function test_forgetting_a_group_deletes_its_failed_jobs_everywhere_and_logs_who_did_it()
+    {
+        $this->useFailedJobTable();
+        Log::spy();
+
+        $first = $this->failJob(new DeclinedChargeJob(1));
+        $second = $this->failJob(new DeclinedChargeJob(2));
+        $other = $this->failJob(new Jobs\FailingJob);
+
+        foreach ([$first, $second, $other] as $id) {
+            app('queue.failer')->log('redis', 'default', app(JobRepository::class)->getJobs([$id])->first()->payload, new RuntimeException('Failed'));
+        }
+
+        $fingerprint = Redis::connection('horizon')->hget($first, 'fingerprint');
+
+        $this->actingAs((new Fakes\User)->forceFill(['email' => 'ada@example.com']))
+            ->deleteJson('/horizon/api/failure-groups/'.$fingerprint)
+            ->assertOk()
+            ->assertExactJson(['forgotten' => 2]);
+
+        $this->assertSame([$other], Redis::connection('horizon')->zrange('failed_jobs', 0, -1));
+        $this->assertSame([$other], DB::connection('testing')->table('failed_jobs')->pluck('uuid')->all());
+        $this->assertNull(app(FailureGroupRepository::class)->find($fingerprint));
+        $this->assertSame(0, Redis::connection('horizon')->exists('failure_group:'.$fingerprint.':jobs'));
+        $this->assertSame(1, Redis::connection('horizon')->zcard('failure_groups'));
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message, $context) => $message === "[ada@example.com] forgot the failure group [{$fingerprint}] of [".DeclinedChargeJob::class.'] and its 2 failed jobs'
+            && $context['event'] === 'failure_group.forgotten'
+            && $context['user'] === 'ada@example.com'
+            && $context['forgotten'] === 2);
+
+        $this->actingAs(new Fakes\User)->deleteJson('/horizon/api/failure-groups/'.$fingerprint)->assertNotFound();
+        $this->actingAs(new Fakes\User)->deleteJson('/horizon/api/failure-groups/missing')->assertStatus(422);
+    }
+
     public function test_an_unknown_group_is_not_found_and_an_invalid_fingerprint_is_refused()
     {
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.sha1('missing'))->assertNotFound();
@@ -277,6 +316,31 @@ class FailureGroupsControllerTest extends ControllerTest
         config(['horizon.failure_groups.enabled' => false]);
 
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups')->assertNotFound();
+    }
+
+    /**
+     * Store the queue's failed jobs in a table of an in-memory database.
+     *
+     * @return void
+     */
+    protected function useFailedJobTable()
+    {
+        config([
+            'database.connections.testing' => ['driver' => 'sqlite', 'database' => ':memory:'],
+            'queue.failed' => ['driver' => 'database-uuids', 'database' => 'testing', 'table' => 'failed_jobs'],
+        ]);
+
+        $this->app->forgetInstance('queue.failer');
+
+        Schema::connection('testing')->create('failed_jobs', function ($table) {
+            $table->id();
+            $table->string('uuid')->unique();
+            $table->text('connection');
+            $table->text('queue');
+            $table->longText('payload');
+            $table->longText('exception');
+            $table->timestamp('failed_at')->useCurrent();
+        });
     }
 
     /**
