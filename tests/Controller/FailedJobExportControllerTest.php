@@ -44,6 +44,33 @@ class FailedJobExportControllerTest extends ControllerTest
         $this->assertStringNotContainsString('"command"', $content);
     }
 
+    public function test_failed_jobs_can_be_exported_as_json()
+    {
+        $declined = $this->failJob(new DeclinedChargeJob(1));
+        $failing = $this->failJob(new FailingJob);
+
+        $response = $this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export?format=json')->assertOk();
+
+        $this->assertSame('application/json', $response->headers->get('Content-Type'));
+        $this->assertStringEndsWith('.json', $response->headers->get('Content-Disposition'));
+
+        $content = $response->streamedContent();
+        $rows = json_decode($content, true);
+
+        $this->assertSame([$failing, $declined], array_column($rows, 'id'));
+        $this->assertSame(['id', 'job', 'queue', 'connection', 'failed_at', 'exception', 'message', 'arguments', 'fingerprint'], array_keys($rows[1]));
+        $this->assertSame(['invoice' => 1, 'apiToken' => '[hidden]'], $rows[1]['arguments']);
+        $this->assertSame('Job Failed', $rows[0]['message']);
+        $this->assertStringNotContainsString('tok_live_secret', $content);
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/jobs/failed/export?format=xml')->assertStatus(422);
+    }
+
+    public function test_an_empty_json_export_is_an_empty_array()
+    {
+        $this->assertSame('[]', $this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export?format=json')->assertOk()->streamedContent());
+    }
+
     public function test_jobs_failed_while_failure_groups_were_off_have_their_exception_read_from_the_stored_exception()
     {
         config(['horizon.failure_groups.enabled' => false]);

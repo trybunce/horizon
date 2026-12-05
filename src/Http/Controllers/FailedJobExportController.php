@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 
@@ -60,7 +61,7 @@ class FailedJobExportController extends Controller
     }
 
     /**
-     * Stream the failed jobs, newest first, as a CSV file.
+     * Stream the failed jobs, newest first, as a CSV or JSON file.
      *
      * The raw payload is never exported, only the arguments captured and masked at dispatch.
      *
@@ -70,26 +71,57 @@ class FailedJobExportController extends Controller
     public function index(Request $request)
     {
         $validated = $request->validate([
+            'format' => ['nullable', Rule::in(['csv', 'json'])],
             'limit' => ['nullable', 'integer', 'min:1', 'max:'.static::MAX_LIMIT],
         ]);
 
+        $format = $validated['format'] ?? 'csv';
+
         $rows = $this->rows((int) ($validated['limit'] ?? static::DEFAULT_LIMIT));
 
-        return response()->streamDownload(function () use ($rows) {
-            $output = fopen('php://output', 'w');
+        return response()->streamDownload(
+            fn () => $format === 'json' ? $this->writeJson($rows) : $this->writeCsv($rows),
+            'failed-jobs-'.CarbonImmutable::now()->format('Y-m-d-His').'.'.$format,
+            ['Content-Type' => $format === 'json' ? 'application/json' : 'text/csv; charset=utf-8']
+        );
+    }
 
-            fputcsv($output, static::COLUMNS, ',', '"', '');
+    /**
+     * Write the given rows to the output as CSV, with the arguments as JSON.
+     *
+     * @param  iterable<int, array>  $rows
+     * @return void
+     */
+    protected function writeCsv($rows)
+    {
+        $output = fopen('php://output', 'w');
 
-            foreach ($rows as $row) {
-                $row['arguments'] = is_null($row['arguments']) ? '' : json_encode($row['arguments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        fputcsv($output, static::COLUMNS, ',', '"', '');
 
-                fputcsv($output, array_values($row), ',', '"', '');
-            }
+        foreach ($rows as $row) {
+            $row['arguments'] = is_null($row['arguments']) ? '' : json_encode($row['arguments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-            fclose($output);
-        }, 'failed-jobs-'.CarbonImmutable::now()->format('Y-m-d-His').'.csv', [
-            'Content-Type' => 'text/csv; charset=utf-8',
-        ]);
+            fputcsv($output, array_values($row), ',', '"', '');
+        }
+
+        fclose($output);
+    }
+
+    /**
+     * Write the given rows to the output as a JSON array of objects.
+     *
+     * @param  iterable<int, array>  $rows
+     * @return void
+     */
+    protected function writeJson($rows)
+    {
+        echo '[';
+
+        foreach ($rows as $index => $row) {
+            echo ($index > 0 ? ',' : '').json_encode($row, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+
+        echo ']';
     }
 
     /**
