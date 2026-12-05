@@ -3,7 +3,10 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
+use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
 use Laravel\Horizon\Tests\IntegrationTest;
 use RuntimeException;
@@ -54,6 +57,77 @@ class FailureGroupCommandsTest extends IntegrationTest
         $this->artisan('horizon:failures', ['--state' => 'open'])->expectsTable($headers, [$declinedRow])->assertExitCode(0);
         $this->artisan('horizon:failures', ['--state' => 'open', '--queue' => 'default'])->expectsOutputToContain('No failure groups found.')->assertExitCode(0);
         $this->artisan('horizon:failures', ['--state' => 'closed'])->expectsOutputToContain('The state must be "open" or "resolved".')->assertExitCode(1);
+    }
+
+    public function test_the_failed_jobs_of_a_group_can_be_retried()
+    {
+        $old = $this->failJob(new Jobs\DeclinedChargeJob(1));
+        $this->travel(2)->hours();
+        $recent = $this->failJob(new Jobs\DeclinedChargeJob(2));
+        $retried = $this->failJob(new Jobs\DeclinedChargeJob(3));
+        app(JobRepository::class)->storeRetryReference($retried, 'earlier-retry');
+
+        $fingerprint = Redis::connection('horizon')->hget($old, 'fingerprint');
+
+        $this->artisan('horizon:failures:retry', ['fingerprint' => $fingerprint, '--dry-run' => true])
+            ->expectsOutputToContain('Would retry 2 failed jobs of ['.Jobs\DeclinedChargeJob::class.'].')
+            ->assertExitCode(0);
+
+        $this->assertSame([], $this->queued());
+
+        $this->artisan('horizon:failures:retry', ['fingerprint' => $fingerprint, '--since' => '1 hour ago'])
+            ->expectsOutputToContain('Retrying 1 failed job of ['.Jobs\DeclinedChargeJob::class.'].')
+            ->assertExitCode(0);
+
+        $this->assertSame([$recent], array_column($this->queued(), 'retry_of'));
+
+        $this->artisan('horizon:failures:retry', ['fingerprint' => $fingerprint, '--since' => (string) (static::NOW - 1)])
+            ->expectsOutputToContain('Retrying 1 failed job')
+            ->assertExitCode(0);
+
+        $this->assertEqualsCanonicalizing([$recent, $old], array_column($this->queued(), 'retry_of'));
+    }
+
+    public function test_retrying_needs_a_valid_fingerprint_of_a_group_and_time()
+    {
+        $id = $this->failJob(new Jobs\DeclinedChargeJob(1));
+
+        $this->artisan('horizon:failures:retry', ['fingerprint' => 'abc'])
+            ->expectsOutputToContain('The fingerprint must be 40 lowercase hexadecimal characters.')
+            ->assertExitCode(1);
+
+        $this->artisan('horizon:failures:retry', ['fingerprint' => sha1('missing')])
+            ->expectsOutputToContain('No failure group matches the given fingerprint.')
+            ->assertExitCode(1);
+
+        $this->artisan('horizon:failures:retry', ['fingerprint' => Redis::connection('horizon')->hget($id, 'fingerprint'), '--since' => 'the dawn of time'])
+            ->expectsOutputToContain('The --since option must be a date or a UNIX time.')
+            ->assertExitCode(1);
+    }
+
+    /**
+     * Push the given job onto the default queue and run it until it fails.
+     *
+     * @param  mixed  $job
+     * @return string
+     */
+    protected function failJob($job)
+    {
+        $id = Queue::push($job);
+
+        $this->work();
+
+        return $id;
+    }
+
+    /**
+     * Get the decoded payloads of the jobs waiting on the default queue.
+     *
+     * @return array<int, array>
+     */
+    protected function queued()
+    {
+        return array_map(fn ($payload) => json_decode($payload, true), Redis::connection()->lrange('queues:default', 0, -1));
     }
 
     /**
