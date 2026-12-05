@@ -25,6 +25,22 @@ interface FailureGroupRepository
     public function find($fingerprint);
 
     /**
+     * Mark the group with the given fingerprint as resolved.
+     *
+     * @param  string  $fingerprint
+     * @return bool
+     */
+    public function resolve($fingerprint);
+
+    /**
+     * Mark the group with the given fingerprint as open again.
+     *
+     * @param  string  $fingerprint
+     * @return bool
+     */
+    public function reopen($fingerprint);
+
+    /**
      * Get the start of each ten minute bucket of the last day and the failures of each group in them.
      *
      * @param  array<int, string>  $fingerprints

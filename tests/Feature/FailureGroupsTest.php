@@ -200,6 +200,36 @@ class FailureGroupsTest extends IntegrationTest
         $this->assertSame(2, Redis::connection('horizon')->zcard('failure_groups'));
     }
 
+    public function test_groups_can_be_resolved_and_reopened()
+    {
+        $groups = app(FailureGroupRepository::class);
+
+        $groups->record($fingerprint = $this->fingerprint('Declined'), 'job-1', 'default');
+        $this->travel(5)->minutes();
+
+        $this->assertTrue($groups->resolve($fingerprint->hash));
+
+        $group = $groups->find($fingerprint->hash);
+
+        $this->assertSame('resolved', $group->state);
+        $this->assertSame(static::NOW + 300, $group->resolved_at);
+        $this->assertFalse($group->regressed);
+        $this->assertEquals(static::NOW, Redis::connection('horizon')->zscore('failure_groups:resolved', $fingerprint->hash));
+
+        $this->assertTrue($groups->reopen($fingerprint->hash));
+
+        $group = $groups->find($fingerprint->hash);
+
+        $this->assertSame('open', $group->state);
+        $this->assertNull($group->resolved_at);
+        $this->assertSame(0, Redis::connection('horizon')->zcard('failure_groups:resolved'));
+        $this->assertEqualsWithDelta(10080 * 60 - 300, Redis::connection('horizon')->ttl('failure_group:'.$fingerprint->hash), 2);
+
+        $this->assertFalse($groups->resolve(sha1('missing')));
+        $this->assertFalse($groups->reopen(sha1('missing')));
+        $this->assertSame(0, Redis::connection('horizon')->exists('failure_group:'.sha1('missing')));
+    }
+
     public function test_recording_tells_if_the_failure_started_its_group()
     {
         $groups = app(FailureGroupRepository::class);

@@ -126,6 +126,61 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Mark the group with the given fingerprint as resolved.
+     *
+     * @param  string  $fingerprint
+     * @return bool
+     */
+    public function resolve($fingerprint)
+    {
+        if (is_null($group = $this->find($fingerprint))) {
+            return false;
+        }
+
+        $this->pipeline(function ($pipe) use ($group) {
+            $key = $this->key($group->fingerprint);
+
+            $pipe->hmset($key, [
+                'state' => 'resolved',
+                'resolved_at' => CarbonImmutable::now()->getTimestamp(),
+                'regressed' => 0,
+            ]);
+
+            // Set the expiration again, in case the group expired since it was read...
+            $pipe->expire($key, $this->remainingRetention($group));
+
+            $pipe->zadd('failure_groups:resolved', $group->last_seen, $group->fingerprint);
+        });
+
+        return true;
+    }
+
+    /**
+     * Mark the group with the given fingerprint as open again.
+     *
+     * @param  string  $fingerprint
+     * @return bool
+     */
+    public function reopen($fingerprint)
+    {
+        if (is_null($group = $this->find($fingerprint))) {
+            return false;
+        }
+
+        $this->pipeline(function ($pipe) use ($group) {
+            $key = $this->key($group->fingerprint);
+
+            $pipe->hmset($key, ['state' => 'open', 'regressed' => 0]);
+            $pipe->hdel($key, 'resolved_at');
+            $pipe->expire($key, $this->remainingRetention($group));
+
+            $pipe->zrem('failure_groups:resolved', $group->fingerprint);
+        });
+
+        return true;
+    }
+
+    /**
      * Get the start of each ten minute bucket of the last day and the failures of each group in them.
      *
      * @param  array<int, string>  $fingerprints
@@ -234,6 +289,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
                 }
 
                 $pipe->zrem('failure_groups', $fingerprint);
+                $pipe->zrem('failure_groups:resolved', $fingerprint);
             }
         });
     }
@@ -294,6 +350,8 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             'first_seen' => (int) ($attributes['first_seen'] ?? 0),
             'last_seen' => (int) ($attributes['last_seen'] ?? 0),
             'state' => $attributes['state'] ?? 'open',
+            'resolved_at' => isset($attributes['resolved_at']) ? (int) $attributes['resolved_at'] : null,
+            'regressed' => (bool) ($attributes['regressed'] ?? false),
         ];
     }
 
@@ -336,6 +394,17 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     protected function retention()
     {
         return max(1, (int) config('horizon.trim.failed', 10080)) * 60;
+    }
+
+    /**
+     * Get the number of seconds the given group is kept for, counted from its last failure.
+     *
+     * @param  object  $group
+     * @return int
+     */
+    protected function remainingRetention($group)
+    {
+        return max(1, $group->last_seen + $this->retention() - CarbonImmutable::now()->getTimestamp());
     }
 
     /**
