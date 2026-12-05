@@ -213,6 +213,21 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame([], $this->delayed('low'));
     }
 
+    public function test_jobs_are_never_moved_onto_the_queue_they_wait_on()
+    {
+        $ready = [Queue::push(new Jobs\BasicJob), Queue::push(new Jobs\BasicJob)];
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+
+        foreach ([Queue::connection('redis'), $this->clusteredQueue()] as $queue) {
+            $this->assertSame([], $queue->moveReady('default', 'default', 10));
+            $this->assertSame([], $queue->moveDelayed('default', 'default', 10));
+            $this->assertSame([], $queue->moveDelayed('default', 'default', array_keys($this->delayed('default'))));
+        }
+
+        $this->assertSame($ready, $this->ids($this->ready('default')));
+        $this->assertSame([$delayed], $this->ids(array_keys($this->delayed('default'))));
+    }
+
     /**
      * Get the names of the Redis commands the given callback runs on the default connection.
      *

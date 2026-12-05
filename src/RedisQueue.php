@@ -187,11 +187,11 @@ class RedisQueue extends BaseQueue
     {
         [$limit, $payloads] = $this->moveSelection($jobs);
 
-        if ($limit < 1) {
+        $target ??= $this;
+
+        if ($limit < 1 || $this->isSameQueue($from, $to, $target)) {
             return [];
         }
-
-        $target ??= $this;
 
         if (! $this->movesAtomicallyTo($target)) {
             return $this->copyReady($from, $to, $payloads ?: $this->readyPayloads($from, 0, $limit - 1), $target);
@@ -257,11 +257,11 @@ class RedisQueue extends BaseQueue
     {
         [$limit, $payloads] = $this->moveSelection($jobs);
 
-        if ($limit < 1) {
+        $target ??= $this;
+
+        if ($limit < 1 || $this->isSameQueue($from, $to, $target)) {
             return [];
         }
-
-        $target ??= $this;
 
         if (! $this->movesAtomicallyTo($target)) {
             return $this->copyDelayed($from, $to, $payloads, $limit, $target);
@@ -312,6 +312,21 @@ class RedisQueue extends BaseQueue
         }
 
         return $moved;
+    }
+
+    /**
+     * Determine if the given queues are the same queue, which jobs must never be moved onto.
+     *
+     * Moving a delayed job onto its own queue would add it and then remove it again.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return bool
+     */
+    protected function isSameQueue($from, $to, RedisQueue $target)
+    {
+        return $target->getConnection() === $this->getConnection() && $this->queueKey($from) === $target->queueKey($to);
     }
 
     /**
