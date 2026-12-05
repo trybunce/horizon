@@ -31,4 +31,11 @@ interface FailureGroupRepository
      * @return array{labels: array<int, int>, counts: array<string, array<int, int>>}
      */
     public function sparklines(array $fingerprints);
+
+    /**
+     * Remove the jobs that failed before the failed job retention from their groups.
+     *
+     * @return void
+     */
+    public function trim();
 }

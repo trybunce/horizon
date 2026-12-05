@@ -142,6 +142,76 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Remove the jobs that failed before the failed job retention from their groups.
+     *
+     * Groups left without jobs are deleted, as are the sparkline buckets older than a day.
+     *
+     * @return void
+     */
+    public function trim()
+    {
+        $cutoff = CarbonImmutable::now()->getTimestamp() - $this->retention();
+
+        // Groups not seen within the retention have no jobs left and their keys have expired...
+        $this->deleteGroups($this->connection()->zrangebyscore('failure_groups', '-inf', '('.$cutoff) ?: []);
+
+        $oldest = $this->oldestBucket($this->bucket());
+
+        foreach (array_chunk($this->connection()->zrange('failure_groups', 0, -1) ?: [], 500) as $fingerprints) {
+            $results = array_values($this->pipeline(function ($pipe) use ($fingerprints, $cutoff) {
+                foreach ($fingerprints as $fingerprint) {
+                    $pipe->zremrangebyscore($this->key($fingerprint).':jobs', '-inf', '('.$cutoff);
+                    $pipe->zcard($this->key($fingerprint).':jobs');
+                    $pipe->hkeys($this->key($fingerprint).':buckets');
+                }
+            }));
+
+            $empty = $stale = [];
+
+            foreach ($fingerprints as $index => $fingerprint) {
+                if ((int) $results[$index * 3 + 1] === 0) {
+                    $empty[] = $fingerprint;
+                } elseif ($buckets = array_filter((array) $results[$index * 3 + 2], fn ($bucket) => (int) $bucket < $oldest)) {
+                    $stale[$fingerprint] = array_values($buckets);
+                }
+            }
+
+            $this->deleteGroups($empty);
+
+            if ($stale) {
+                $this->pipeline(function ($pipe) use ($stale) {
+                    foreach ($stale as $fingerprint => $buckets) {
+                        $pipe->hdel($this->key($fingerprint).':buckets', ...$buckets);
+                    }
+                });
+            }
+        }
+    }
+
+    /**
+     * Delete the groups with the given fingerprints.
+     *
+     * @param  array<int, string>  $fingerprints
+     * @return void
+     */
+    protected function deleteGroups(array $fingerprints)
+    {
+        if (empty($fingerprints)) {
+            return;
+        }
+
+        $this->pipeline(function ($pipe) use ($fingerprints) {
+            foreach ($fingerprints as $fingerprint) {
+                foreach (['', ':jobs', ':queues', ':buckets'] as $suffix) {
+                    $pipe->del($this->key($fingerprint).$suffix);
+                }
+
+                $pipe->zrem('failure_groups', $fingerprint);
+            }
+        });
+    }
+
+    /**
      * Find the groups with the given fingerprints, with null for each group that does not exist.
      *
      * @param  array<int, string>  $fingerprints

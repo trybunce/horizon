@@ -6,7 +6,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
+use Laravel\Horizon\Events\MasterSupervisorLooped;
 use Laravel\Horizon\FailureFingerprint;
+use Laravel\Horizon\Listeners\TrimFailedJobs;
+use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Mockery;
 use RuntimeException;
@@ -132,6 +135,45 @@ class FailureGroupsTest extends IntegrationTest
         $this->assertEquals([static::NOW + 144 * 600], Redis::connection('horizon')->hkeys('failure_group:'.$fingerprint.':buckets'));
     }
 
+    public function test_trimming_removes_jobs_older_than_the_failed_retention_and_deletes_empty_groups()
+    {
+        config(['horizon.trim.failed' => 60]);
+
+        $groups = app(FailureGroupRepository::class);
+
+        $groups->record($old = $this->fingerprint('Old'), 'old-1', 'default');
+        $groups->record($mixed = $this->fingerprint('Mixed'), 'mixed-1', 'default');
+        $this->travel(50)->minutes();
+        $groups->record($mixed, 'mixed-2', 'default');
+        $groups->record($emptied = $this->fingerprint('Emptied'), 'emptied-1', 'default');
+        Redis::connection('horizon')->zrem('failure_group:'.$emptied->hash.':jobs', 'emptied-1');
+        $this->travel(20)->minutes();
+
+        (new TrimFailedJobs)->handle(new MasterSupervisorLooped(Mockery::mock(MasterSupervisor::class)));
+
+        $this->assertSame([$mixed->hash], Redis::connection('horizon')->zrange('failure_groups', 0, -1));
+        $this->assertSame(['mixed-2'], Redis::connection('horizon')->zrange('failure_group:'.$mixed->hash.':jobs', 0, -1));
+
+        foreach ([$old, $emptied] as $fingerprint) {
+            foreach (['', ':jobs', ':queues', ':buckets'] as $suffix) {
+                $this->assertSame(0, Redis::connection('horizon')->exists('failure_group:'.$fingerprint->hash.$suffix));
+            }
+        }
+    }
+
+    public function test_trimming_drops_sparkline_buckets_older_than_a_day()
+    {
+        $groups = app(FailureGroupRepository::class);
+
+        $groups->record($fingerprint = $this->fingerprint('Daily'), 'job-1', 'default');
+        $this->travel(25)->hours();
+        $groups->record($fingerprint, 'job-2', 'default');
+
+        app(FailureGroupRepository::class)->trim();
+
+        $this->assertEquals([static::NOW + 25 * 3600], Redis::connection('horizon')->hkeys('failure_group:'.$fingerprint->hash.':buckets'));
+    }
+
     public function test_recording_tells_if_the_failure_started_its_group()
     {
         $groups = app(FailureGroupRepository::class);
@@ -151,6 +193,17 @@ class FailureGroupsTest extends IntegrationTest
         $this->failJob(new Jobs\DeclinedChargeJob(1));
 
         $this->assertSame(1, $this->failedJobs());
+    }
+
+    /**
+     * Make the fingerprint of a failure with the given message.
+     *
+     * @param  string  $message
+     * @return \Laravel\Horizon\FailureFingerprint
+     */
+    protected function fingerprint($message)
+    {
+        return new FailureFingerprint('App\Jobs\SendInvoice', RuntimeException::class, $message, 'app/Jobs/SendInvoice.php:12');
     }
 
     /**
