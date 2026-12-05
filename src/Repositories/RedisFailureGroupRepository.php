@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Repositories;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Support\Str;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\FailureFingerprint;
 
@@ -136,27 +137,35 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
-     * Get a page of groups after the given index, the most recently seen or the most failed first.
+     * Get a page of groups matching the filters after the given index, the most recently seen or the most failed first.
      *
-     * Each group has the index it was found at, which the next page starts after.
+     * Each group has the index it was found at, which the next page starts after. The "job" filter
+     * matches part of the job's name, ignoring case, and "since" the groups seen since the time.
      *
      * @param  int|null  $afterIndex
      * @param  int  $limit
      * @param  string  $sort  "last_seen" or "count"
+     * @param  array{job?: string, queue?: string, state?: string, since?: int}  $filters
      * @return \Illuminate\Support\Collection
      */
-    public function paginate($afterIndex = null, $limit = 50, $sort = 'last_seen')
+    public function paginate($afterIndex = null, $limit = 50, $sort = 'last_seen', array $filters = [])
     {
         $index = max(-1, (int) ($afterIndex ?? -1)) + 1;
         $limit = max(1, (int) $limit);
+        $size = empty($filters) ? $limit : max($limit, 200);
         $key = $sort === 'count' ? 'failure_groups:count' : 'failure_groups';
         $groups = [];
 
         while (count($groups) < $limit &&
-            ! empty($fingerprints = $this->connection()->zrevrange($key, $index, $index + $limit - 1) ?: [])) {
+            ! empty($fingerprints = $this->connection()->zrevrange($key, $index, $index + $size - 1) ?: [])) {
             foreach ($this->findMany($fingerprints) as $group) {
+                // The groups seen before the "since" time all come after the first one when sorted by time...
+                if ($group && $key === 'failure_groups' && $group->last_seen < (int) ($filters['since'] ?? 0)) {
+                    break 2;
+                }
+
                 // Groups that expired before they were trimmed are skipped...
-                if ($group) {
+                if ($group && $this->matches($group, $filters)) {
                     $group->index = $index;
 
                     $groups[] = $group;
@@ -171,6 +180,21 @@ class RedisFailureGroupRepository implements FailureGroupRepository
         }
 
         return collect($groups);
+    }
+
+    /**
+     * Determine if the given group matches the given filters.
+     *
+     * @param  object  $group
+     * @param  array{job?: string, queue?: string, state?: string, since?: int}  $filters
+     * @return bool
+     */
+    protected function matches($group, array $filters)
+    {
+        return (! isset($filters['job']) || Str::contains($group->job, $filters['job'], true)) &&
+            (! isset($filters['queue']) || in_array($filters['queue'], $group->queues, true)) &&
+            (! isset($filters['state']) || $group->state === $filters['state']) &&
+            (! isset($filters['since']) || $group->last_seen >= (int) $filters['since']);
     }
 
     /**

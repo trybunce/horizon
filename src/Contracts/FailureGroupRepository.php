@@ -25,14 +25,15 @@ interface FailureGroupRepository
     public function find($fingerprint);
 
     /**
-     * Get a page of groups after the given index, the most recently seen or the most failed first.
+     * Get a page of groups matching the filters after the given index, the most recently seen or the most failed first.
      *
      * @param  int|null  $afterIndex
      * @param  int  $limit
      * @param  string  $sort  "last_seen" or "count"
+     * @param  array{job?: string, queue?: string, state?: string, since?: int}  $filters
      * @return \Illuminate\Support\Collection
      */
-    public function paginate($afterIndex = null, $limit = 50, $sort = 'last_seen');
+    public function paginate($afterIndex = null, $limit = 50, $sort = 'last_seen', array $filters = []);
 
     /**
      * Mark the group with the given fingerprint as resolved.

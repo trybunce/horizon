@@ -84,6 +84,31 @@ class FailureGroupsControllerTest extends ControllerTest
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?sort=job')->assertStatus(422);
     }
 
+    public function test_groups_can_be_filtered_by_job_queue_state_and_time_seen()
+    {
+        $declined = $this->recordFailure('Card declined', 'job-1', 'billing');
+        $this->travel(1)->hour();
+        $refund = $this->recordFailure('Refund failed', 'job-2', 'default', 'App\Jobs\RefundOrder');
+        $timeout = $this->recordFailure('Timed out', 'job-3', 'default');
+        app(FailureGroupRepository::class)->resolve($timeout->hash);
+
+        $filter = fn ($query) => array_column($this->actingAs(new Fakes\User)
+            ->getJson('/horizon/api/failure-groups?'.$query)
+            ->assertOk()
+            ->json('groups'), 'fingerprint');
+
+        $this->assertEqualsCanonicalizing([$declined->hash, $timeout->hash], $filter('job=sendinvoice'));
+        $this->assertSame([$declined->hash], $filter('queue=billing'));
+        $this->assertSame([$timeout->hash], $filter('state=resolved'));
+        $this->assertEqualsCanonicalizing([$refund->hash, $declined->hash], $filter('state=open'));
+        $this->assertEqualsCanonicalizing([$refund->hash, $timeout->hash], $filter('since='.(static::NOW + 3600)));
+        $this->assertSame([$refund->hash], $filter('since='.(static::NOW + 3600).'&sort=count&state=open'));
+        $this->assertSame([], $filter('job=sendinvoice&queue=billing&state=resolved'));
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?state=closed')->assertStatus(422);
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?since=yesterday')->assertStatus(422);
+    }
+
     public function test_the_api_is_not_found_when_failure_groups_are_disabled()
     {
         config(['horizon.failure_groups.enabled' => false]);
@@ -92,16 +117,17 @@ class FailureGroupsControllerTest extends ControllerTest
     }
 
     /**
-     * Record a failure of the SendInvoice job with the given message.
+     * Record a failure of the given job with the given message.
      *
      * @param  string  $message
      * @param  string  $id
      * @param  string  $queue
+     * @param  string  $job
      * @return \Laravel\Horizon\FailureFingerprint
      */
-    protected function recordFailure($message, $id, $queue = 'default')
+    protected function recordFailure($message, $id, $queue = 'default', $job = 'App\Jobs\SendInvoice')
     {
-        $fingerprint = new FailureFingerprint('App\Jobs\SendInvoice', RuntimeException::class, $message, 'app/Jobs/SendInvoice.php:12');
+        $fingerprint = new FailureFingerprint($job, RuntimeException::class, $message, 'app/Jobs/SendInvoice.php:12');
 
         app(FailureGroupRepository::class)->record($fingerprint, $id, $queue);
 

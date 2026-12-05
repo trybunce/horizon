@@ -44,6 +44,9 @@ class FailureGroupsController extends Controller
     /**
      * Get a page of the failure groups, the most recently seen or the most failed first.
      *
+     * The groups may be filtered by part of the job name, a queue, a state, and the UNIX time
+     * since which they were seen.
+     *
      * @param  \Illuminate\Http\Request  $request
      * @return array
      */
@@ -52,10 +55,19 @@ class FailureGroupsController extends Controller
         $validated = $request->validate([
             'cursor' => ['nullable', 'integer', 'min:-1'],
             'sort' => ['nullable', Rule::in(['last_seen', 'count'])],
+            'job' => ['nullable', 'string', 'max:255'],
+            'queue' => ['nullable', 'string', 'max:255'],
+            'state' => ['nullable', Rule::in(['open', 'resolved'])],
+            'since' => ['nullable', 'integer', 'min:0'],
         ]);
 
+        $filters = array_filter(
+            collect($validated)->only(['job', 'queue', 'state', 'since'])->all(),
+            fn ($value) => $value !== null && $value !== ''
+        );
+
         $groups = $this->groups->paginate(
-            $validated['cursor'] ?? null, static::PER_PAGE + 1, $validated['sort'] ?? 'last_seen'
+            $validated['cursor'] ?? null, static::PER_PAGE + 1, $validated['sort'] ?? 'last_seen', $filters
         );
 
         $page = $groups->take(static::PER_PAGE)->values();
