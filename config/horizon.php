@@ -352,6 +352,7 @@ return [
     | The keyspace sample scans up to "max_keys" of Horizon's keys and asks
     | Redis how many bytes each takes, to show what Horizon's memory holds.
     | It stops early once it took "time_budget_ms" (checked between scans).
+    | It also measures the jobs waiting on each queue of the supervisors.
     |
     */
 

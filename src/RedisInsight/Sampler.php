@@ -81,6 +81,9 @@ class Sampler
             'keyspace' => config('horizon.redis_insight.keyspace_sample', true)
                 ? (new KeyspaceSampler($this->redis))->sample()
                 : null,
+            'queues' => config('horizon.redis_insight.keyspace_sample', true)
+                ? app(QueueSizes::class)->sample()
+                : [],
         ];
 
         $snapshot['duration_ms'] = round((hrtime(true) - $started) / 1e6, 1);
