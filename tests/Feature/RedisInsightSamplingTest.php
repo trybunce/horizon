@@ -5,10 +5,14 @@ namespace Laravel\Horizon\Tests\Feature;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
+use Laravel\Horizon\Events\MasterSupervisorLooped;
+use Laravel\Horizon\Listeners\SampleRedisInsight;
+use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\RedisInsight\RedisInfo;
 use Laravel\Horizon\RedisInsight\Sampler;
 use Laravel\Horizon\Tests\Feature\Concerns\SwitchesRedisClients;
 use Laravel\Horizon\Tests\IntegrationTest;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class RedisInsightSamplingTest extends IntegrationTest
@@ -72,6 +76,52 @@ class RedisInsightSamplingTest extends IntegrationTest
         }
     }
 
+    public function test_one_master_samples_per_interval()
+    {
+        $first = new SampleRedisInsight;
+        $second = new SampleRedisInsight;
+
+        $first->handle($this->looped());
+        $this->assertSame(static::NOW, resolve(RedisInsightRepository::class)->latest()['sampled_at']);
+        $this->assertEqualsWithDelta(300, Redis::connection('horizon')->ttl('redis_insight:sampling'), 5);
+
+        // Another master finds the lock taken by the first...
+        $this->travelTo(CarbonImmutable::createFromTimestamp(static::NOW + 10));
+        $second->handle($this->looped());
+        $this->assertSame(static::NOW, resolve(RedisInsightRepository::class)->latest()['sampled_at']);
+
+        // Once the lock expired, the next master to try samples, at most once a minute...
+        Redis::connection('horizon')->del('redis_insight:sampling');
+
+        $this->travelTo(CarbonImmutable::createFromTimestamp(static::NOW + 60));
+        $second->handle($this->looped());
+        $this->assertSame(static::NOW, resolve(RedisInsightRepository::class)->latest()['sampled_at']);
+
+        $this->travelTo(CarbonImmutable::createFromTimestamp(static::NOW + 70));
+        $second->handle($this->looped());
+        $this->assertSame(static::NOW + 70, resolve(RedisInsightRepository::class)->latest()['sampled_at']);
+    }
+
+    public function test_the_master_loop_samples_the_redis_servers()
+    {
+        config(['horizon.redis_insight.interval' => 120]);
+
+        event($this->looped());
+
+        $this->assertSame(static::NOW, resolve(RedisInsightRepository::class)->latest()['sampled_at']);
+        $this->assertEqualsWithDelta(120, Redis::connection('horizon')->ttl('redis_insight:sampling'), 5);
+    }
+
+    public function test_nothing_is_sampled_when_disabled()
+    {
+        config(['horizon.redis_insight.enabled' => false]);
+
+        (new SampleRedisInsight)->handle($this->looped());
+
+        $this->assertNull(resolve(RedisInsightRepository::class)->latest());
+        $this->assertSame(0, Redis::connection('horizon')->exists('redis_insight:sampling'));
+    }
+
     public function test_the_latest_sample_is_kept_for_the_trends_retention()
     {
         config(['horizon.trends' => ['interval' => 15, 'retention' => 2]]);
@@ -79,5 +129,18 @@ class RedisInsightSamplingTest extends IntegrationTest
         resolve(Sampler::class)->sample();
 
         $this->assertEqualsWithDelta(7200, Redis::connection('horizon')->ttl('redis_insight:latest'), 5);
+    }
+
+    /**
+     * Get a loop event of a master supervisor.
+     *
+     * @return \Laravel\Horizon\Events\MasterSupervisorLooped
+     */
+    protected function looped()
+    {
+        $master = Mockery::mock(MasterSupervisor::class)->shouldIgnoreMissing();
+        $master->name = 'risa';
+
+        return new MasterSupervisorLooped($master);
     }
 }

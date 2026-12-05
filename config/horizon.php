@@ -342,6 +342,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Redis Insight
+    |--------------------------------------------------------------------------
+    |
+    | Once per interval (in seconds), one master supervisor of the fleet reads
+    | the memory, eviction policy and evictions of each Redis server Horizon
+    | uses from INFO. Only these few fields are kept, never hosts or paths.
+    |
+    */
+
+    'redis_insight' => [
+        'enabled' => env('HORIZON_REDIS_INSIGHT', true),
+        'interval' => 300,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Prometheus Export
     |--------------------------------------------------------------------------
     |

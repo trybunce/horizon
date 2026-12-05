@@ -46,6 +46,26 @@ class Sampler
     }
 
     /**
+     * Determine if the Redis servers are sampled.
+     *
+     * @return bool
+     */
+    public static function enabled()
+    {
+        return (bool) config('horizon.redis_insight.enabled', true);
+    }
+
+    /**
+     * Get the number of seconds between two samples across the fleet.
+     *
+     * @return int
+     */
+    public static function interval()
+    {
+        return max(1, (int) config('horizon.redis_insight.interval', 300));
+    }
+
+    /**
      * Sample every Redis server Horizon uses and keep the sample as the latest.
      *
      * @return array

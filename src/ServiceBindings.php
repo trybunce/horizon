@@ -20,6 +20,7 @@ trait ServiceBindings
         JobResourceMeter::class,
         Listeners\RunAlertChecks::class,
         Listeners\SampleInsights::class,
+        Listeners\SampleRedisInsight::class,
         Locks\DebouncedJobs::class,
         Listeners\TrimRecentJobs::class,
         Listeners\TrimFailedJobs::class,
