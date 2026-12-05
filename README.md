@@ -19,13 +19,16 @@ On top of upstream Horizon, the fork adds:
 - [Job lifecycle logging](#job-lifecycle-logging), release reasons and previous attempt failures
 - [Job state views and job actions](#job-state-views-and-job-actions): In Progress, Scheduled and Retries tabs, per-queue drill-down, delete, empty queue, Perform Now, bulk retry and stopping a running job
 - [Job arguments and search](#job-arguments-and-search) with masking of secrets
+- [Failure groups](#failure-groups): one row per bug, with bulk retry, forget and export
 - [Queue pausing](#queue-pausing) from the dashboard, on every host
+- [Moving and rescheduling jobs](#moving-and-rescheduling-jobs) between queues and connections
 - [Weighted queues and front-of-queue dispatching](#weighted-queues-and-front-of-queue-dispatching)
 - [Locks & Limits](#locks--limits): stranded unique locks, skipped dispatches and drop-in job middleware
 - [Metrics, trends and wait times](#metrics-trends-and-wait-times)
 - [Insights](#insights): job cost, worker fleet resources and restart reasons
+- [Redis memory and payload sizes](#redis-memory-and-payload-sizes)
 - [Prometheus metrics and a Grafana dashboard](#prometheus-and-grafana)
-- [Alerts](#alerts) with 17 built-in checks, recovery messages and an Alerts screen
+- [Alerts](#alerts) with 21 built-in checks, recovery messages and an Alerts screen
 - [A Schedule screen](#schedule-screen) for scheduled tasks
 - [A read-only MCP server](#mcp-server) for AI agents
 - A dashboard that works on phones and tablets
@@ -127,11 +130,49 @@ SendInvoice checkout_id: 3   every term must match
 
 `HORIZON_AUTO_TAGS=false` stops Horizon from tagging jobs with the Eloquent models they carry. Tags from a `tags()` method still work.
 
+### Failure Groups
+
+Horizon groups failed jobs that fail for the same reason. A group is the job class, the exception class, the exception message with changing parts (numbers, UUIDs, emails, URLs, paths, quoted text) replaced, and the first stack frame in your own code. One bug then shows as one row, however many jobs it failed.
+
+On the Failed screen, switch from **Jobs** to **Groups** to see each group with its count, first and last seen time, queues and a sparkline of the day. A group page shows the latest stack trace and the group's jobs. From there you can:
+
+- **Retry** every job in the group (optionally only those that failed since a time). The retries are dispatched by a queued job, in chunks.
+- **Forget** every job in the group. This deletes them from Horizon and from the `failed_jobs` table and cannot be undone.
+- **Resolve** the group. If the same failure happens again, the group reopens as a regression.
+- **Export** failed jobs as CSV or JSON, filtered by group, job, queue or time. Exports contain the masked arguments, never the raw payload.
+
+```bash
+php artisan horizon:failures                                   # list groups (--job, --queue, --state)
+php artisan horizon:failures:retry {fingerprint} --since="1 hour ago" --dry-run
+php artisan horizon:failures:forget {fingerprint} --dry-run
+```
+
+`HORIZON_FAILURE_GROUPS=false` turns grouping off. `failure_groups.normalizers` adds your own message patterns (for example `'/order #\w+/i' => 'order #{id}'`), and `failure_groups.max_groups` (default 5000) limits how many groups are kept. Group data expires with `trim.failed`.
+
 ### Queue Pausing
 
 - **All masters:** the Pause button on the dashboard status tile (or `POST /horizon/api/pause`) sends a command through Redis to every master, on every host. `horizon:pause` still works on the local host only.
 - **One queue:** the Pause button next to a queue uses Laravel's own queue pause (Laravel 12.40 or newer, with a shared cache store). The autoscaler does not add processes to a paused queue.
 - **All queues:** on Laravel 13.25 or newer the dashboard shows Laravel's pause-all switch and lets you lift it.
+
+### Moving and Rescheduling Jobs
+
+Move waiting jobs from one queue to another, also to a queue on another Redis connection. This drains a stuck queue without losing jobs.
+
+- In the queue drill-down, **Move jobs** opens a dialog: choose the target queue, ready or delayed jobs (or both), an optional class or search filter and a limit, preview the count, then confirm.
+- Ready jobs keep their order and delayed jobs keep their run time. Job records and indexes follow the moved jobs.
+- On one connection a move is atomic. Across connections or on Redis Cluster, each job is copied first and removed second, so a crash can duplicate a job but never lose one.
+- The response warns when no supervisor serves the target queue.
+
+Change when a delayed job runs with **Reschedule** on the Scheduled and Retries tabs or on the job page. A time in the past runs the job now.
+
+```bash
+php artisan horizon:move broadcasts broadcasts-backup --source=both --class=SendBroadcast --dry-run
+php artisan horizon:move broadcasts broadcasts-overflow --to-connection=long-processing-redis --limit=5000
+php artisan horizon:reschedule {id} 2026-12-24T09:00:00Z   # or a number of seconds from now
+```
+
+Without `--limit`, a move takes up to 1000 jobs (at most 10000). `move.chunk` and `move.max_scan` control how jobs are read during a move. Every move and reschedule is logged with the user who did it.
 
 ### Weighted Queues and Front-of-Queue Dispatching
 
@@ -203,6 +244,18 @@ Set `HORIZON_INSIGHTS=true`, then run `php artisan horizon:terminate`.
 
 Supervisor and master memory against their limits is always shown on the dashboard and in `php artisan horizon:supervisors`. A `memory` limit with a unit, such as `"512M"`, is supported.
 
+### Redis Memory and Payload Sizes
+
+The **Redis** screen (`/horizon/redis`) shows how much memory Horizon and your queues use, and which jobs carry large payloads.
+
+- **Redis servers:** for each Redis server Horizon uses, memory used against `maxmemory`, the eviction policy, fragmentation, evicted keys and trends. The eviction policy check matters: `allkeys-*` policies can evict queued jobs, and `volatile-*` policies can evict Horizon's job records.
+- **Horizon keys:** a bounded sample of Horizon's keys grouped by family (job records, tags, metrics, trends, locks and more), and the size in bytes of each queue.
+- **Payload sizes:** per job class and queue, the number of payloads, average and largest size, and how many were over `payloads.warn_bytes` (default 256 KB). Large payloads are also logged as `job.payload_large`.
+
+The master process samples Redis every `redis_insight.interval` seconds (default 300). The sample is limited by `max_keys` (2000) and `time_budget_ms` (500). If your Redis provider blocks a command such as `MEMORY USAGE`, that part shows as unavailable. Payload sizes are recorded in the pipeline Horizon already sends when a job is pushed, so there is no extra round trip; `payloads.sample_rate` records only a share of pushes.
+
+`HORIZON_REDIS_INSIGHT=false` and `HORIZON_PAYLOAD_SIZES=false` turn the two parts off.
+
 ### Prometheus and Grafana
 
 Set `HORIZON_PROMETHEUS_ENABLED=true` to serve metrics in Prometheus text format at `/horizon/prometheus`. When it is off, the route does not exist.
@@ -210,6 +263,7 @@ Set `HORIZON_PROMETHEUS_ENABLED=true` to serve metrics in Prometheus text format
 - The endpoint has no login. An IP allowlist protects it: `HORIZON_PROMETHEUS_ALLOWED_IPS` (default `127.0.0.1,::1`; IPv4, IPv6, CIDR ranges and `*` are accepted). Behind a proxy or load balancer, configure trusted proxies, or every request seems to come from the proxy.
 - `HORIZON_PROMETHEUS_PATH`, `HORIZON_PROMETHEUS_DOMAIN` and `HORIZON_PROMETHEUS_PREFIX` (default `horizon`) change the route and the metric names. `prometheus.middleware` adds middleware after the allowlist.
 - Counters never go down across snapshots, so `rate()` and `increase()` work. The job label is `job_class`.
+- Redis insight and failure groups add `horizon_redis_used_memory_bytes`, `horizon_redis_maxmemory_bytes`, `horizon_redis_evicted_keys_total`, `horizon_job_payload_bytes_max` and `horizon_failure_groups`.
 
 Import the bundled Grafana dashboard:
 
@@ -243,6 +297,7 @@ Built-in checks:
 | `queue_not_draining` | The backlog keeps growing and the time to clear rises |
 | `queue_paused` | A master, supervisor or queue stayed paused |
 | `failure_rate` | Many failures on one queue or job class (count or percent) |
+| `failure_group_new` | A new failure group appeared, or a resolved one failed again |
 | `misconfiguration` | A supervisor `timeout` is not below its connection `retry_after` |
 | `unserved_queue` | Jobs wait on a queue that no supervisor serves |
 | `supervisor_out_of_memory`, `master_out_of_memory` | A process went over its memory limit |
@@ -253,6 +308,9 @@ Built-in checks:
 | `reservation_expired` | A job was still running when `retry_after` ran out, so it will run twice |
 | `stranded_lock` | A unique or overlap lock outlived its job |
 | `limiter_drop` | Rate limiters or throttles dropped jobs |
+| `redis_memory_high` | Redis used 85% or more of its `maxmemory` |
+| `redis_eviction_policy` | The Redis eviction policy can delete queued jobs or Horizon's data |
+| `large_payloads` | Many payloads were over `payloads.warn_bytes` in the last hour |
 
 Each check accepts `enabled`, `for` (seconds the condition must hold before anyone is told), `threshold`, `window`, `severity` and `cooldown`, plus per-queue or per-job overrides. `alerts.cooldown` (default 900 seconds) repeats a still-firing alert, every alert sends a recovery message, and `alerts.suppress_after_deploy` (default 300 seconds) holds notifications back after a deploy.
 
@@ -291,7 +349,7 @@ It catches invalid cron expressions and timezones, unknown commands and job clas
 
 ### MCP Server
 
-Install [`laravel/mcp`](https://github.com/laravel/mcp) (Laravel 11.45 or newer, or 12.41 or newer) to register a read-only MCP server named `horizon`. Its tools are `queue-overview`, `list-supervisors`, `list-jobs`, `get-job`, `get-metrics`, `get-trends`, `list-batches` and `get-batch`. They never return raw payloads, only the masked arguments.
+Install [`laravel/mcp`](https://github.com/laravel/mcp) (Laravel 11.45 or newer, or 12.41 or newer) to register a read-only MCP server named `horizon`. Its tools are `queue-overview`, `list-supervisors`, `list-jobs`, `get-job`, `get-metrics`, `get-trends`, `list-batches`, `get-batch`, `list-failure-groups` and `get-redis-insight`. They never return raw payloads, only the masked arguments.
 
 ```bash
 composer require --dev laravel/mcp
@@ -309,10 +367,13 @@ The package also ships Laravel Boost guidelines and the `configure-horizon` and 
 |---|---|---|
 | `HORIZON_LOG_CHANNEL` | empty (off) | Log channel for job lifecycle events |
 | `HORIZON_JOB_ARGUMENTS` | `true` | Capture and search job arguments |
+| `HORIZON_FAILURE_GROUPS` | `true` | Group failed jobs by failure |
 | `HORIZON_AUTO_TAGS` | `true` | Tag jobs with the Eloquent models they carry |
 | `HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS` | `true` | Release locks of unique jobs that fail before they start |
 | `HORIZON_LOCK_INSIGHTS` | `true` | Data for the Locks & Limits screen |
 | `HORIZON_INSIGHTS` | `false` | Job cost, fleet resources and restart reasons |
+| `HORIZON_REDIS_INSIGHT` | `true` | Redis memory, eviction policy and key sampling |
+| `HORIZON_PAYLOAD_SIZES` | `true` | Record payload sizes at push |
 | `HORIZON_PROMETHEUS_ENABLED` | `false` | Prometheus endpoint |
 | `HORIZON_PROMETHEUS_ALLOWED_IPS` | `127.0.0.1,::1` | IP allowlist for the Prometheus endpoint |
 | `HORIZON_PROMETHEUS_PATH` / `_DOMAIN` / `_PREFIX` | Horizon path, Horizon domain, `horizon` | Prometheus route and metric names |
@@ -325,7 +386,7 @@ The package also ships Laravel Boost guidelines and the `configure-horizon` and 
 | `HORIZON_MCP_WEB_ALLOW_LOCAL` | `false` | Allow MCP over HTTP in the `local` environment |
 | `HORIZON_MCP_PATH` / `_DOMAIN` | Horizon path + `/mcp`, Horizon domain | MCP route |
 
-Other new options, such as `attempt_exceptions`, `cancel_expires`, `job_arguments`, `trends`, `metrics.ema_alpha`, `trim.delayed`, `trim.reserved` and the alert checks, are in [`config/horizon.php`](config/horizon.php) with comments.
+Other new options, such as `attempt_exceptions`, `cancel_expires`, `job_arguments`, `trends`, `metrics.ema_alpha`, `trim.delayed`, `trim.reserved`, `failure_groups`, `payloads`, `redis_insight`, `move` and the alert checks, are in [`config/horizon.php`](config/horizon.php) with comments.
 
 ## Laravel Version Support
 
@@ -346,6 +407,7 @@ All features work on Laravel 10 to 13, except these:
 - Argument masking only affects the stored arguments. The job's **Data** panel still shows the serialized payload, as in upstream Horizon. Keep secrets out of job payloads.
 - The Prometheus endpoint has no login and relies on the IP allowlist.
 - The MCP HTTP endpoint is off by default, and the `viewHorizon` gate protects it.
+- Forgetting a failure group deletes its jobs from the `failed_jobs` table for good. Moving jobs and forgetting groups are, like the other dashboard actions, open to everyone who passes the `viewHorizon` gate.
 
 ## Going Back to Upstream Horizon
 
