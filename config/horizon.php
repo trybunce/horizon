@@ -194,6 +194,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Moving Jobs
+    |--------------------------------------------------------------------------
+    |
+    | Jobs waiting on a queue may be moved onto another queue from the queue
+    | screen of the dashboard or with the "horizon:move" command. They are
+    | moved in chunks of this many jobs, so Redis is never blocked long.
+    |
+    */
+
+    'move' => [
+        'chunk' => 500,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Silenced Jobs
     |--------------------------------------------------------------------------
     |
