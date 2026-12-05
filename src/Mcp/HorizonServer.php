@@ -43,6 +43,7 @@ class HorizonServer extends Server
         Tools\QueueOverview::class,
         Tools\ListSupervisors::class,
         Tools\ListJobs::class,
+        Tools\ListFailureGroups::class,
         Tools\GetJob::class,
         Tools\GetMetrics::class,
         Tools\GetTrends::class,

@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Listeners;
 
 use Carbon\CarbonImmutable;
+use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Events\MasterSupervisorLooped;
 
@@ -40,6 +41,7 @@ class TrimFailedJobs
 
         if ($this->lastTrimmed->lte(CarbonImmutable::now()->subMinutes($this->frequency))) {
             app(JobRepository::class)->trimFailedJobs();
+            app(FailureGroupRepository::class)->trim();
 
             $this->lastTrimmed = CarbonImmutable::now();
         }

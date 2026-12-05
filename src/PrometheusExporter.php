@@ -4,6 +4,7 @@ namespace Laravel\Horizon;
 
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\ExportsMeasurements;
+use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\InsightsRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
@@ -109,6 +110,7 @@ class PrometheusExporter implements ExportsMeasurements
             ...$this->measuredFamilies('queue', 'queue', 'on the queue', $this->metrics->measuredQueues(), $insights),
             ...$this->workloadFamilies($workload),
             ...$this->jobFamilies($workload),
+            ...$this->failureGroupFamilies(),
             ...$this->supervisorFamilies($supervisors, $insights),
             ...$this->masterFamilies($masters),
             $this->gauge('up', 'Whether a master supervisor reports in.', [[[], $masters->isNotEmpty()]]),
@@ -292,6 +294,27 @@ class PrometheusExporter implements ExportsMeasurements
                 ->all()),
             $this->gauge('recent_jobs', 'Jobs listed as recent by Horizon.', [[[], (int) $this->jobs->countRecent()]]),
             $this->gauge('recent_failed_jobs', 'Jobs listed as recently failed by Horizon.', [[[], (int) $this->jobs->countRecentlyFailed()]]),
+        ];
+    }
+
+    /**
+     * Get the metric family of the failure groups by state, unless failure groups are disabled.
+     *
+     * @return array<int, array{name: string, type: string, help: string, samples: array}>
+     */
+    protected function failureGroupFamilies()
+    {
+        if (! config('horizon.failure_groups.enabled', true)) {
+            return [];
+        }
+
+        $counts = app(FailureGroupRepository::class)->counts();
+
+        return [
+            $this->gauge('failure_groups', 'Groups of failed jobs that failed the same way, by state: open or resolved.', [
+                [['state' => 'open'], (int) $counts['open']],
+                [['state' => 'resolved'], (int) $counts['resolved']],
+            ]),
         ];
     }
 
