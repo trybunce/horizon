@@ -8,6 +8,7 @@ use Laravel\Horizon\Contracts\InsightsRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
+use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\Contracts\WorkloadRepository;
 
@@ -114,6 +115,8 @@ class PrometheusExporter implements ExportsMeasurements
                 [['name' => (string) config('horizon.name')], 1],
             ]),
         ];
+
+        array_push($families, ...$this->redisFamilies());
 
         $families[] = $this->gauge('scrape_duration_seconds', 'Seconds it took to gather these metrics.', [
             [[], round((hrtime(true) - $started) / 1e9, 6)],
@@ -359,6 +362,35 @@ class PrometheusExporter implements ExportsMeasurements
             $this->gauge('master_supervisor_paused', 'Whether the master supervisor is paused.', $masters
                 ->map(fn ($master) => [['master' => $master->name], $master->status === 'paused'])
                 ->all()),
+        ];
+    }
+
+    /**
+     * Get the metric families of the Redis servers Horizon uses, from the latest Redis insight sample.
+     *
+     * The evicted keys are the server's own counter, which starts over when it restarts.
+     *
+     * @return array<int, array{name: string, type: string, help: string, samples: array}>
+     */
+    protected function redisFamilies()
+    {
+        $connections = RedisInsight\Sampler::enabled()
+            ? collect(app(RedisInsightRepository::class)->latest()['connections'] ?? [])
+                ->filter(fn ($connection) => ($connection['available'] ?? false) && is_array($connection['info'] ?? null))
+                ->sortBy('name')
+                ->values()
+            : collect();
+
+        $samples = fn ($field) => $connections
+            ->reject(fn ($connection) => is_null($connection['info'][$field] ?? null))
+            ->map(fn ($connection) => [['connection' => (string) $connection['name']], (int) $connection['info'][$field]])
+            ->values()
+            ->all();
+
+        return [
+            $this->gauge('redis_used_memory_bytes', 'Memory used by the Redis server.', $samples('used_memory')),
+            $this->gauge('redis_maxmemory_bytes', 'Memory limit of the Redis server, 0 when it has none.', $samples('maxmemory')),
+            $this->counter('redis_evicted_keys_total', 'Keys the Redis server evicted since it started.', $samples('evicted_keys')),
         ];
     }
 
