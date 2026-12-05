@@ -231,7 +231,7 @@
                         <td class="table-fit text-end fw-bold">{{ group.count }}</td>
 
                         <td class="wrap-cell">
-                            <span :title="group.job">{{ jobBaseName(group.job) }}</span>
+                            <router-link :title="group.job" :to="{ name: 'failed-groups-preview', params: { fingerprint: group.fingerprint } }">{{ jobBaseName(group.job) }}</router-link>
                             <small class="ms-1 text-muted">{{ jobBaseName(group.exception) }}</small>
 
                             <small class="d-block text-muted text-break" :title="group.message">
