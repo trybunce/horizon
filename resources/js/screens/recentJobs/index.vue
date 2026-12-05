@@ -1,6 +1,7 @@
 <script type="text/ecmascript-6">
     import JobRow from './job-row.vue';
     import MoveJobs from './move-jobs.vue';
+    import RescheduleJob from './reschedule-job.vue';
 
     export default {
         /**
@@ -34,6 +35,7 @@
         components: {
             JobRow,
             MoveJobs,
+            RescheduleJob,
         },
 
 
@@ -322,6 +324,32 @@
 
 
             /**
+             * Open the dialog for changing the time the given delayed job runs at.
+             */
+            rescheduleJob(job) {
+                this.$refs.rescheduleJob.open(job);
+            },
+
+
+            /**
+             * Show the new time of the given rescheduled job, or drop it from the list when it runs now.
+             *
+             * The list may have been refreshed while the dialog was open, so the job is found by its ID.
+             */
+            jobRescheduled(job, result) {
+                if (result.performed) {
+                    this.removeJob(job);
+
+                    return;
+                }
+
+                this.jobs = this.jobs
+                    .map(entry => entry.id === job.id ? { ...entry, available_at: result.available_at } : entry)
+                    .sort((a, b) => a.available_at - b.available_at);
+            },
+
+
+            /**
              * Stop the given running job.
              */
             stopJob(job) {
@@ -506,6 +534,7 @@
                                    :stopping="stoppingJobs.includes(job.id)"
                                    @delete="deleteJob"
                                    @perform="performJob"
+                                   @reschedule="rescheduleJob"
                                    @stop="stopJob">
                         </component>
                     </tbody>
@@ -519,5 +548,7 @@
         </div>
 
         <move-jobs v-if="queue" ref="moveJobs" :queue="queue" :connection="queueConnection" @moved="jobsMoved"></move-jobs>
+
+        <reschedule-job ref="rescheduleJob" @rescheduled="jobRescheduled"></reschedule-job>
     </div>
 </template>

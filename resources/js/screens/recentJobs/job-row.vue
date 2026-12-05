@@ -59,7 +59,7 @@
             <span>{{ job.completed_at ? (job.completed_at - job.reserved_at).toFixed(2)+'s' : '-' }}</span>
         </td>
 
-        <td v-if="canStop || canPerform || canDelete" class="table-fit text-end">
+        <td v-if="canStop || canPerform || canReschedule || canDelete" class="table-fit text-end">
             <span v-if="stopping" class="text-muted">Stopping...</span>
 
             <button v-else-if="canStop" class="btn btn-danger btn-sm" :disabled="busy" @click="$emit('stop', job)">
@@ -68,6 +68,10 @@
 
             <button v-if="canPerform" class="btn btn-secondary btn-sm" :disabled="busy" @click="$emit('perform', job)">
                 Perform Now
+            </button>
+
+            <button v-if="canReschedule" class="btn btn-secondary btn-sm ms-1" :disabled="busy" @click="$emit('reschedule', job)">
+                Reschedule
             </button>
 
             <button v-if="canDelete" class="btn btn-danger btn-sm ms-1" :disabled="busy" @click="$emit('delete', job)">
@@ -104,7 +108,7 @@
             }
         },
 
-        emits: ['delete', 'perform', 'stop'],
+        emits: ['delete', 'perform', 'reschedule', 'stop'],
 
         methods: {
             /**
@@ -132,6 +136,14 @@
              * Determine if the job can be moved onto its queue right away.
              */
             canPerform() {
+                return this.$route.params.type == 'scheduled' || this.$route.params.type == 'retries';
+            },
+
+
+            /**
+             * Determine if the time the job runs at can be changed.
+             */
+            canReschedule() {
                 return this.$route.params.type == 'scheduled' || this.$route.params.type == 'retries';
             },
 
