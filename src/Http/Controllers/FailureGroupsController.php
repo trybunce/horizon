@@ -45,7 +45,7 @@ class FailureGroupsController extends Controller
      * Get a page of the failure groups, the most recently seen or the most failed first.
      *
      * The groups may be filtered by part of the job name, a queue, a state, and the UNIX time
-     * since which they were seen.
+     * since which they were seen. Each group has its failures in ten minute buckets of the day.
      *
      * @param  \Illuminate\Http\Request  $request
      * @return array
@@ -72,8 +72,11 @@ class FailureGroupsController extends Controller
 
         $page = $groups->take(static::PER_PAGE)->values();
 
+        $sparklines = $this->groups->sparklines($page->pluck('fingerprint')->all());
+
         return [
-            'groups' => $page,
+            'groups' => $page->each(fn ($group) => $group->sparkline = $sparklines['counts'][$group->fingerprint]),
+            'sparkline_labels' => $sparklines['labels'],
             'next_cursor' => $groups->count() > static::PER_PAGE ? $page->last()->index : null,
         ];
     }

@@ -48,7 +48,23 @@ class FailureGroupsControllerTest extends ControllerTest
             'regressed' => false,
             'regressed_at' => null,
             'index' => 1,
-        ], $response->json('groups.1'));
+        ], collect($response->json('groups.1'))->except('sparkline')->all());
+    }
+
+    public function test_listed_groups_have_their_failures_of_the_day_in_ten_minute_buckets()
+    {
+        $this->recordFailure('Card declined', 'job-1');
+        $this->travel(10)->minutes();
+        $fingerprint = $this->recordFailure('Card declined', 'job-2');
+        $this->recordFailure('Card declined', 'job-3');
+
+        $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups')->assertOk();
+
+        $this->assertCount(144, $response->json('sparkline_labels'));
+        $this->assertSame(static::NOW + 600, last($response->json('sparkline_labels')));
+        $this->assertCount(144, $response->json('groups.0.sparkline'));
+        $this->assertSame([1, 2], array_slice($response->json('groups.0.sparkline'), -2));
+        $this->assertSame($fingerprint->hash, $response->json('groups.0.fingerprint'));
     }
 
     public function test_groups_are_paginated_by_cursor()
