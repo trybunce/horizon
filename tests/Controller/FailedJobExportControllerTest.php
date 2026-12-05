@@ -5,9 +5,12 @@ namespace Laravel\Horizon\Tests\Controller;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Tests\ControllerTest;
 use Laravel\Horizon\Tests\Feature\Jobs\DeclinedChargeJob;
 use Laravel\Horizon\Tests\Feature\Jobs\FailingJob;
+use RuntimeException;
 
 class FailedJobExportControllerTest extends ControllerTest
 {
@@ -121,6 +124,22 @@ class FailedJobExportControllerTest extends ControllerTest
             ->streamedContent());
 
         $this->assertSame([$recent], array_column(array_slice($rows, 1), 0));
+    }
+
+    public function test_csv_cells_that_a_spreadsheet_would_run_as_formulas_are_quoted()
+    {
+        app(JobRepository::class)->failed(new RuntimeException('=HYPERLINK("https://evil.test")'), 'redis', '@billing', new JobPayload(json_encode([
+            'id' => 'job-1', 'uuid' => 'job-1', 'displayName' => '-App\Jobs\SendInvoice', 'attempts' => 1, 'data' => [],
+        ])));
+
+        $rows = $this->csv($this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export')->assertOk()->streamedContent());
+
+        $this->assertSame(["'-App\Jobs\SendInvoice", "'@billing", 'redis'], array_slice($rows[1], 1, 3));
+        $this->assertSame("'=HYPERLINK(\"https://evil.test\")", $rows[1][6]);
+
+        $json = json_decode($this->actingAs(new Fakes\User)->get('/horizon/api/jobs/failed/export?format=json')->streamedContent(), true);
+
+        $this->assertSame('=HYPERLINK("https://evil.test")', $json[0]['message']);
     }
 
     public function test_the_export_is_limited()

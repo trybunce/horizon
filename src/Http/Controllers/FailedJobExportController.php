@@ -117,10 +117,24 @@ class FailedJobExportController extends Controller
         foreach ($rows as $row) {
             $row['arguments'] = is_null($row['arguments']) ? '' : json_encode($row['arguments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-            fputcsv($output, array_values($row), ',', '"', '');
+            fputcsv($output, array_map(fn ($value) => $this->cell($value), array_values($row)), ',', '"', '');
         }
 
         fclose($output);
+    }
+
+    /**
+     * Get the given value as a CSV cell that a spreadsheet does not run as a formula.
+     *
+     * Exception messages, queue names and arguments may come from users, so a cell starting with a
+     * formula character is prefixed with a single quote.
+     *
+     * @param  mixed  $value
+     * @return mixed
+     */
+    protected function cell($value)
+    {
+        return is_string($value) && preg_match('/^[=+\-@\t\r]/', $value) === 1 ? "'".$value : $value;
     }
 
     /**
