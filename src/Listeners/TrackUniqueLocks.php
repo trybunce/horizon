@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Listeners;
 
 use Laravel\Horizon\Events\JobDeleted;
 use Laravel\Horizon\Events\JobPending;
+use Laravel\Horizon\Events\JobsMoved;
 use Laravel\Horizon\Locks\CacheLocks;
 use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\UniqueLockDetails;
@@ -74,6 +75,27 @@ class TrackUniqueLocks
 
         if ($holder !== $lock['owner']) {
             $this->index->forget($lock['key'], $lock['owner']);
+        }
+    }
+
+    /**
+     * Point the index entries of the unique locks held by moved jobs at the queue the jobs were moved to.
+     *
+     * @param  \Laravel\Horizon\Events\JobsMoved  $event
+     * @return void
+     */
+    public function moved(JobsMoved $event)
+    {
+        foreach ($event->payloads as $payload) {
+            if (! is_array($payload->decoded) || ! $lock = $this->lockOf($payload->decoded)) {
+                continue;
+            }
+
+            $entry = rescue(fn () => $this->index->find($lock['key']), report: false);
+
+            if (is_array($entry) && ($entry['job_id'] ?? null) === $payload->id()) {
+                $this->index->put(array_merge($entry, ['connection' => $event->toConnection, 'queue' => $event->to]));
+            }
         }
     }
 

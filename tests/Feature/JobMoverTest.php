@@ -9,10 +9,15 @@ use InvalidArgumentException;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Events\JobsMoved;
 use Laravel\Horizon\JobMover;
+use Laravel\Horizon\Locks\InsightRepository;
+use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Tests\Feature\Concerns\InteractsWithUniqueLocks;
 use Laravel\Horizon\Tests\IntegrationTest;
 
 class JobMoverTest extends IntegrationTest
 {
+    use InteractsWithUniqueLocks;
+
     public function test_ready_jobs_are_moved_before_delayed_jobs_up_to_the_limit()
     {
         $first = Queue::push(new Jobs\BasicJob);
@@ -120,6 +125,26 @@ class JobMoverTest extends IntegrationTest
             [Jobs\BasicJob::class, Jobs\ConditionallyFailingJob::class],
             app(JobRepository::class)->pushedQueues(0)['redis:low']
         );
+    }
+
+    public function test_the_lock_index_follows_moved_unique_jobs()
+    {
+        $this->requireUniqueLockOwners();
+
+        InsightRepository::resumeWrites();
+
+        config(['queue.connections.redis-long' => array_merge(config('queue.connections.redis'), ['retry_after' => 600])]);
+
+        Jobs\UniqueJob::dispatch('a');
+
+        $this->mover()->move('redis', 'default', 'redis-long', 'low');
+
+        $locks = app(LockIndex::class)->inspect();
+
+        $this->assertCount(1, $locks);
+        $this->assertSame('redis-long', $locks[0]['connection']);
+        $this->assertSame('low', $locks[0]['queue']);
+        $this->assertSame('held', $locks[0]['state']);
     }
 
     public function test_jobs_can_not_be_moved_onto_the_queue_they_wait_on()
