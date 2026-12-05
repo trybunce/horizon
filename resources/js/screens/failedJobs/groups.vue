@@ -1,9 +1,11 @@
 <script type="text/ecmascript-6">
     import FailedTabs from './tabs.vue';
+    import Sparkline from '@/components/Sparkline.vue';
 
     export default {
         components: {
             'failed-tabs': FailedTabs,
+            'sparkline': Sparkline,
         },
 
 
@@ -195,6 +197,7 @@
                     <tr>
                         <th class="text-end">Count</th>
                         <th>Job</th>
+                        <th>Last 24 Hours</th>
                         <th>Last Seen</th>
                         <th>State</th>
                     </tr>
@@ -213,6 +216,10 @@
                             </small>
 
                             <small class="text-muted">Queues: {{ group.queues.join(', ') }}</small>
+                        </td>
+
+                        <td class="table-fit">
+                            <sparkline :counts="group.sparkline" />
                         </td>
 
                         <td class="table-fit text-muted">
