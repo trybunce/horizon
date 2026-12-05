@@ -2,8 +2,11 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use Illuminate\Redis\Events\CommandExecuted;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\RedisQueue;
 use Laravel\Horizon\Tests\IntegrationTest;
 
 class MoveJobsTest extends IntegrationTest
@@ -113,6 +116,136 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame([$second], $this->ids($moved));
         $this->assertSame([$first], $this->ids(array_keys($this->delayed('default'))));
         $this->assertEquals([$payloads[1] => $scores[$payloads[1]]], $this->delayed('low'));
+    }
+
+    public function test_ready_jobs_are_copied_then_removed_one_by_one_on_a_cluster()
+    {
+        $first = Queue::push(new Jobs\BasicJob);
+        $second = Queue::push(new Jobs\BasicJob);
+        $third = Queue::push(new Jobs\BasicJob);
+        $waiting = Queue::push(new Jobs\BasicJob, '', 'low');
+
+        $commands = $this->commandsRun(function () use (&$moved) {
+            $moved = $this->clusteredQueue()->moveReady('default', 'low', 2);
+        });
+
+        $this->assertNotContains('eval', $commands);
+        $this->assertSame([$first, $second], $this->ids($moved));
+        $this->assertSame([$third], $this->ids($this->ready('default')));
+        $this->assertSame([$waiting, $first, $second], $this->ids($this->ready('low')));
+        $this->assertSame(1, Redis::connection()->llen('queues:default:notify'));
+        $this->assertSame(3, Redis::connection()->llen('queues:low:notify'));
+    }
+
+    public function test_ready_jobs_are_moved_onto_a_queue_of_another_connection()
+    {
+        $this->requireSecondaryConnection();
+
+        $first = Queue::push(new Jobs\BasicJob);
+        $second = Queue::push(new Jobs\BasicJob);
+
+        $moved = Queue::connection('redis')->moveReady('default', 'low', 10, Queue::connection('secondary'));
+
+        $this->assertSame([$first, $second], $this->ids($moved));
+        $this->assertSame(0, Queue::connection('redis')->readyNow('default'));
+        $this->assertSame([$first, $second], $this->ids(Queue::connection('secondary')->readyPayloads('low', 0, -1)));
+        $this->assertSame(0, Redis::connection()->llen('queues:low'));
+    }
+
+    public function test_the_copy_is_removed_again_when_the_ready_job_left_the_source_queue()
+    {
+        Queue::push(new Jobs\BasicJob);
+        Queue::push(new Jobs\BasicJob, '', 'low');
+
+        [$payload] = $this->ready('default');
+
+        Redis::connection()->del('queues:default');
+
+        $commands = $this->commandsRun(function () use ($payload) {
+            $this->assertSame([], $this->clusteredQueue()->moveReady('default', 'low', [$payload]));
+        });
+
+        $this->assertSame(['rpush', 'rpush', 'lrem', 'lrem', 'lpop'], $commands);
+        $this->assertCount(1, $this->ready('low'));
+        $this->assertNotContains($payload, $this->ready('low'));
+        $this->assertSame(1, Redis::connection()->llen('queues:low:notify'));
+    }
+
+    /**
+     * Get the names of the Redis commands the given callback runs on the default connection.
+     *
+     * @param  callable  $callback
+     * @return array
+     */
+    protected function commandsRun(callable $callback)
+    {
+        $commands = [];
+
+        Redis::connection()->setEventDispatcher(app('events'));
+
+        Event::listen(CommandExecuted::class, function ($event) use (&$commands) {
+            $commands[] = strtolower($event->command);
+        });
+
+        try {
+            $callback();
+        } finally {
+            Redis::connection()->unsetEventDispatcher();
+        }
+
+        return $commands;
+    }
+
+    /**
+     * Get a Redis queue that moves jobs the way it does on a Redis Cluster connection.
+     *
+     * @return \Laravel\Horizon\RedisQueue
+     */
+    protected function clusteredQueue()
+    {
+        return new class(app('redis'), 'default', 'default') extends RedisQueue
+        {
+            protected function usesRedisCluster()
+            {
+                return true;
+            }
+        };
+    }
+
+    /**
+     * Skip the test unless the "secondary" Redis queue connection is configured.
+     *
+     * @return void
+     */
+    protected function requireSecondaryConnection()
+    {
+        if (! config('queue.connections.secondary')) {
+            $this->markTestSkipped('The secondary connection is a standalone Redis connection.');
+        }
+    }
+
+    /**
+     * Configure the environment.
+     *
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return void
+     */
+    protected function getEnvironmentSetUp($app)
+    {
+        parent::getEnvironmentSetUp($app);
+
+        if (getenv('REDIS_CLUSTER_HOSTS_AND_PORTS')) {
+            return;
+        }
+
+        // A second connection to the same database, whose keys do not overlap with the default connection...
+        $app['config']->set('database.redis.secondary', array_merge(
+            $app['config']->get('database.redis.default'), ['prefix' => 'secondary_']
+        ));
+
+        $app['config']->set('queue.connections.secondary', [
+            'driver' => 'redis', 'connection' => 'secondary', 'queue' => 'default',
+        ]);
     }
 
     /**

@@ -159,19 +159,27 @@ class RedisQueue extends BaseQueue
      * Move jobs that are ready to process from one queue onto the back of another, keeping their order.
      *
      * Given a number, up to that many jobs are moved from the front of the queue. Given raw payloads,
-     * one occurrence of each payload that is still on the queue is moved, in the given order.
+     * one occurrence of each payload that is still on the queue is moved, in the given order. The
+     * target queue may be on another queue connection.
      *
      * @param  string|null  $from
      * @param  string|null  $to
      * @param  int|array<int, string>  $jobs
+     * @param  \Laravel\Horizon\RedisQueue|null  $target
      * @return array<int, string>  The raw payloads of the moved jobs
      */
-    public function moveReady($from, $to, $jobs)
+    public function moveReady($from, $to, $jobs, ?RedisQueue $target = null)
     {
         [$limit, $payloads] = $this->moveSelection($jobs);
 
         if ($limit < 1) {
             return [];
+        }
+
+        $target ??= $this;
+
+        if (! $this->movesAtomicallyTo($target)) {
+            return $this->copyReady($from, $to, $payloads ?: $this->readyPayloads($from, 0, $limit - 1), $target);
         }
 
         $source = $this->queueKey($from);
@@ -180,6 +188,41 @@ class RedisQueue extends BaseQueue
         return $this->getConnection()->eval(
             LuaScripts::moveReady(), 4, $source, $source.':notify', $destination, $destination.':notify', $limit, ...$payloads
         ) ?: [];
+    }
+
+    /**
+     * Copy each of the given ready payloads onto the back of the target queue, then remove it from the source queue.
+     *
+     * The copy is pushed first, so a crash in between runs the job twice instead of losing it. When the
+     * job left the source queue meanwhile, for example because a worker reserved it, the copy is removed.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  array<int, string>  $payloads
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return array<int, string>
+     */
+    protected function copyReady($from, $to, array $payloads, RedisQueue $target)
+    {
+        $source = $this->queueKey($from);
+        $destination = $target->queueKey($to);
+
+        $moved = [];
+
+        foreach ($payloads as $payload) {
+            $target->getConnection()->rpush($destination, $payload);
+            $target->getConnection()->rpush($destination.':notify', 1);
+
+            if ($this->getConnection()->lrem($source, 1, $payload) > 0) {
+                $this->getConnection()->lpop($source.':notify');
+
+                $moved[] = $payload;
+            } elseif ($target->getConnection()->lrem($destination, -1, $payload) > 0) {
+                $target->getConnection()->lpop($destination.':notify');
+            }
+        }
+
+        return $moved;
     }
 
     /**
@@ -204,6 +247,20 @@ class RedisQueue extends BaseQueue
         return $this->getConnection()->eval(
             LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $this->queueKey($to).':delayed', $limit, ...$payloads
         ) ?: [];
+    }
+
+    /**
+     * Determine if jobs can be moved onto the given queue connection by a single script.
+     *
+     * A script only reaches the keys of one server, and the keys of two queues may live on
+     * different nodes of a Redis Cluster.
+     *
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return bool
+     */
+    protected function movesAtomicallyTo(RedisQueue $target)
+    {
+        return $target->getConnection() === $this->getConnection() && ! $this->usesRedisCluster();
     }
 
     /**
