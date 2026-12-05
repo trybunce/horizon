@@ -49,6 +49,18 @@ class MoveJobsControllerTest extends ControllerTest
             ->assertJson(['moved' => 1, 'skipped' => 1, 'dry_run' => false]);
     }
 
+    public function test_an_empty_selection_of_jobs_moves_nothing()
+    {
+        Queue::push(new BasicJob);
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/queues/redis/default/move', ['to_queue' => 'low', 'ids' => []])
+            ->assertOk()
+            ->assertJson(['moved' => 0, 'skipped' => 0]);
+
+        $this->assertSame(1, Redis::connection()->llen('queues:default'));
+    }
+
     public function test_a_dry_run_previews_the_move()
     {
         $id = Queue::push(new BasicJob);
