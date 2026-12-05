@@ -1,0 +1,26 @@
+<?php
+
+namespace Laravel\Horizon\Contracts;
+
+use Laravel\Horizon\FailureFingerprint;
+
+interface FailureGroupRepository
+{
+    /**
+     * Record the given failed job in the group of its fingerprint.
+     *
+     * @param  \Laravel\Horizon\FailureFingerprint  $fingerprint
+     * @param  string  $id
+     * @param  string  $queue
+     * @return string "new" when the failure started the group, otherwise "seen"
+     */
+    public function record(FailureFingerprint $fingerprint, $id, $queue);
+
+    /**
+     * Find the group with the given fingerprint.
+     *
+     * @param  string  $fingerprint
+     * @return object|null
+     */
+    public function find($fingerprint);
+}
