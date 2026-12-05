@@ -752,6 +752,30 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Record the new time the given delayed job becomes available.
+     *
+     * @param  string  $id
+     * @param  int  $availableAt
+     * @return void
+     */
+    public function rescheduled($id, $availableAt)
+    {
+        $availableAt = CarbonImmutable::createFromTimestamp((int) $availableAt);
+
+        $this->pipeline(function ($pipe) use ($id, $availableAt) {
+            $pipe->zadd('delayed_jobs', $availableAt->getTimestamp(), $id);
+
+            $pipe->hmset($id, [
+                'delay' => max(1, $availableAt->getTimestamp() - CarbonImmutable::now()->getTimestamp()),
+                'available_at' => $availableAt->getTimestamp(),
+                'updated_at' => str_replace(',', '.', microtime(true)),
+            ]);
+
+            $pipe->expireat($id, $availableAt->addMinutes($this->delayedJobExpires)->getTimestamp());
+        });
+    }
+
+    /**
      * Record the failure of an attempt that will be retried.
      *
      * @param  string  $id

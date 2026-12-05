@@ -2,12 +2,23 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\JobRescheduler;
 use Laravel\Horizon\Tests\IntegrationTest;
 
 class RescheduleJobTest extends IntegrationTest
 {
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
     public function test_a_delayed_job_can_be_rescheduled_on_its_queue()
     {
         Queue::later(60, new Jobs\BasicJob);
@@ -29,6 +40,57 @@ class RescheduleJobTest extends IntegrationTest
         $this->assertFalse(Queue::connection('redis')->reschedule('default', $payload, 2000000000));
         $this->assertSame([], $this->delayed());
         $this->assertSame([$payload], Redis::connection()->lrange('queues:default', 0, -1));
+    }
+
+    public function test_a_delayed_job_can_be_rescheduled()
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::now());
+
+        $id = Queue::later(60, new Jobs\BasicJob);
+
+        $availableAt = CarbonImmutable::now()->addDays(30)->getTimestamp();
+
+        $this->assertSame(JobRescheduler::RESCHEDULED, app(JobRescheduler::class)->reschedule($id, $availableAt));
+
+        $job = app(JobRepository::class)->getJobs([$id])->first();
+
+        $this->assertEquals([$availableAt], array_values($this->delayed()));
+        $this->assertEquals($availableAt, $job->available_at);
+        $this->assertEquals(30 * 86400, $job->delay);
+        $this->assertSame('pending', $job->status);
+        $this->assertEquals($availableAt, Redis::connection('horizon')->zscore('delayed_jobs', $id));
+        $this->assertGreaterThan(30 * 86400, Redis::connection('horizon')->ttl($id));
+    }
+
+    public function test_unknown_jobs_can_not_be_rescheduled()
+    {
+        $this->assertSame(JobRescheduler::MISSING, app(JobRescheduler::class)->reschedule('missing', time() + 60));
+    }
+
+    public function test_only_delayed_jobs_on_redis_connections_can_be_rescheduled()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+
+        app(JobRepository::class)->pushed('sync', 'default', new JobPayload(json_encode([
+            'id' => 'sync-job', 'displayName' => 'foo', 'attempts' => 0,
+        ])));
+
+        app(JobRepository::class)->delayed('sync', 'default', new JobPayload(json_encode([
+            'id' => 'sync-job', 'displayName' => 'foo', 'attempts' => 0,
+        ])), 60);
+
+        $this->assertSame(JobRescheduler::NOT_DELAYED, app(JobRescheduler::class)->reschedule($id, time() + 60));
+        $this->assertSame(JobRescheduler::NOT_DELAYED, app(JobRescheduler::class)->reschedule('sync-job', time() + 60));
+    }
+
+    public function test_jobs_that_left_the_delayed_queue_are_not_rescheduled()
+    {
+        $id = Queue::later(60, new Jobs\BasicJob);
+
+        Redis::connection()->del('queues:default:delayed');
+
+        $this->assertSame(JobRescheduler::NO_LONGER_DELAYED, app(JobRescheduler::class)->reschedule($id, time() + 600));
+        $this->assertSame(0, Redis::connection()->exists('queues:default:delayed'));
     }
 
     /**
