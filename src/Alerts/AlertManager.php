@@ -37,6 +37,7 @@ class AlertManager
         Checks\LimiterDrop::class,
         Checks\RedisMemoryHigh::class,
         Checks\RedisEvictionPolicy::class,
+        Checks\LargePayloads::class,
     ];
 
     /**
