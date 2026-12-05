@@ -55,7 +55,8 @@ class RedisFailureGroupRepository implements FailureGroupRepository
      *
      * The failure is also counted in its ten minute bucket. The group, its jobs, queues and buckets
      * expire when no job failed in it for the failed job retention, as the jobs are gone by then.
-     * The failed job keeps its fingerprint and its exception's class and message.
+     * The failed job keeps its fingerprint and its exception's class and message. When a new group
+     * takes the number of groups beyond the limit, the least recently seen groups are dropped.
      *
      * @param  \Laravel\Horizon\FailureFingerprint  $fingerprint
      * @param  string  $id
@@ -100,9 +101,17 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             ]);
 
             $pipe->expire($id, $this->retention());
+
+            $pipe->zcard('failure_groups');
         });
 
-        return $this->wasSet($results[0]) ? 'new' : 'seen';
+        if (! $this->wasSet($results[0])) {
+            return 'seen';
+        }
+
+        $this->dropBeyondLimit((int) end($results));
+
+        return 'new';
     }
 
     /**
@@ -144,7 +153,8 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     /**
      * Remove the jobs that failed before the failed job retention from their groups.
      *
-     * Groups left without jobs are deleted, as are the sparkline buckets older than a day.
+     * Groups left without jobs are deleted, as are the sparkline buckets older than a day and the
+     * least recently seen groups beyond the configured number of groups.
      *
      * @return void
      */
@@ -185,6 +195,23 @@ class RedisFailureGroupRepository implements FailureGroupRepository
                     }
                 });
             }
+        }
+
+        $this->dropBeyondLimit((int) $this->connection()->zcard('failure_groups'));
+    }
+
+    /**
+     * Delete the least recently seen groups beyond the configured number of groups.
+     *
+     * @param  int  $count
+     * @return void
+     */
+    protected function dropBeyondLimit($count)
+    {
+        $limit = (int) config('horizon.failure_groups.max_groups', 5000);
+
+        if ($limit > 0 && $count > $limit) {
+            $this->deleteGroups($this->connection()->zrange('failure_groups', 0, $count - $limit - 1) ?: []);
         }
     }
 

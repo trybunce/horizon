@@ -190,6 +190,9 @@ return [
     | after the built-in ones, e.g. '/order #\w+/i' => 'order #{id}'.
     | Disable this to stop grouping failures; the groups expire later.
     |
+    | Beyond "max_groups" groups, the least recently seen ones are dropped
+    | first, though their failed jobs are kept. Use zero for no limit.
+    |
     */
 
     'failure_groups' => [
@@ -197,6 +200,7 @@ return [
         'normalizers' => [
             // '/order #\w+/i' => 'order #{id}',
         ],
+        'max_groups' => 5000,
     ],
 
     /*

@@ -174,6 +174,32 @@ class FailureGroupsTest extends IntegrationTest
         $this->assertEquals([static::NOW + 25 * 3600], Redis::connection('horizon')->hkeys('failure_group:'.$fingerprint->hash.':buckets'));
     }
 
+    public function test_the_least_recently_seen_groups_are_dropped_beyond_the_limit()
+    {
+        config(['horizon.failure_groups.max_groups' => 2]);
+
+        $groups = app(FailureGroupRepository::class);
+
+        foreach (['First', 'Second', 'Third', 'Second', 'Fourth'] as $message) {
+            $groups->record($this->fingerprint($message), 'job-'.$message, 'default');
+            $this->travel(1)->minute();
+        }
+
+        $this->assertSame([$this->fingerprint('Second')->hash, $this->fingerprint('Fourth')->hash], Redis::connection('horizon')->zrange('failure_groups', 0, -1));
+        $this->assertNull($groups->find($this->fingerprint('Third')->hash));
+        $this->assertSame(1, Redis::connection('horizon')->exists('job-Third'));
+
+        config(['horizon.failure_groups.max_groups' => 1]);
+        $groups->trim();
+
+        $this->assertSame([$this->fingerprint('Fourth')->hash], Redis::connection('horizon')->zrange('failure_groups', 0, -1));
+
+        config(['horizon.failure_groups.max_groups' => 0]);
+        $groups->record($this->fingerprint('Fifth'), 'job-Fifth', 'default');
+
+        $this->assertSame(2, Redis::connection('horizon')->zcard('failure_groups'));
+    }
+
     public function test_recording_tells_if_the_failure_started_its_group()
     {
         $groups = app(FailureGroupRepository::class);
