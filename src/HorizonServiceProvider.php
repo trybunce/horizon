@@ -228,6 +228,7 @@ class HorizonServiceProvider extends ServiceProvider
                 Console\ClearMetricsCommand::class,
                 Console\ContinueCommand::class,
                 Console\ContinueSupervisorCommand::class,
+                Console\FailuresCommand::class,
                 Console\ForgetFailedCommand::class,
                 Console\HorizonCommand::class,
                 Console\InstallCommand::class,
