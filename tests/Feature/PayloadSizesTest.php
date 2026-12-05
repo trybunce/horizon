@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Tests\Feature;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Lottery;
 use Illuminate\Support\Str;
 use Laravel\Horizon\Contracts\PayloadSizeRepository;
 use Laravel\Horizon\Tests\Feature\Concerns\SwitchesRedisClients;
@@ -30,6 +31,7 @@ class PayloadSizesTest extends IntegrationTest
     protected function tearDown(): void
     {
         CarbonImmutable::setTestNow();
+        Lottery::determineResultNormally();
 
         parent::tearDown();
     }
@@ -163,6 +165,30 @@ class PayloadSizesTest extends IntegrationTest
         $job = resolve(PayloadSizeRepository::class)->sizes()['jobs'][0];
 
         $this->assertSame([1, $recent, $largest], [$job['count'], $job['max'], $job['lifetime_max']]);
+    }
+
+    public function test_only_the_sampled_share_of_payloads_is_recorded()
+    {
+        config(['horizon.payloads.sample_rate' => 0.5]);
+
+        Lottery::forceResultWithSequence([true, false, false, true]);
+
+        foreach (range(1, 4) as $index) {
+            Queue::push(new Jobs\BasicJob);
+        }
+
+        $this->assertSame(2, resolve(PayloadSizeRepository::class)->sizes()['jobs'][0]['count']);
+    }
+
+    public function test_a_sample_rate_of_zero_records_nothing()
+    {
+        config(['horizon.payloads.sample_rate' => 0]);
+
+        Lottery::alwaysWin();
+
+        Queue::push(new Jobs\BasicJob);
+
+        $this->assertSame([], resolve(PayloadSizeRepository::class)->sizes()['jobs']);
     }
 
     public function test_nothing_is_recorded_when_disabled()

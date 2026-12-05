@@ -2,6 +2,8 @@
 
 namespace Laravel\Horizon;
 
+use Illuminate\Support\Lottery;
+
 class PayloadSizes
 {
     /**
@@ -30,13 +32,31 @@ class PayloadSizes
     }
 
     /**
+     * Get the share of pushed payloads whose size is recorded, from 0 to 1.
+     *
+     * @return float
+     */
+    public static function sampleRate()
+    {
+        $rate = config('horizon.payloads.sample_rate', 1.0);
+
+        return is_numeric($rate) ? min(1.0, max(0.0, (float) $rate)) : 1.0;
+    }
+
+    /**
      * Determine if the size of the payload being pushed should be recorded.
+     *
+     * Below a sample rate of 1, each payload is recorded by chance.
      *
      * @return bool
      */
     public static function shouldRecord()
     {
-        return static::enabled();
+        if (! static::enabled() || ($rate = static::sampleRate()) <= 0.0) {
+            return false;
+        }
+
+        return $rate >= 1.0 || Lottery::odds($rate)->choose();
     }
 
     /**
