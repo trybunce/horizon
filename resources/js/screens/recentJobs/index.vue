@@ -1,5 +1,6 @@
 <script type="text/ecmascript-6">
     import JobRow from './job-row.vue';
+    import MoveJobs from './move-jobs.vue';
 
     export default {
         /**
@@ -32,6 +33,7 @@
          */
         components: {
             JobRow,
+            MoveJobs,
         },
 
 
@@ -380,6 +382,27 @@
 
 
             /**
+             * Open the dialog for moving the jobs of the queue onto another queue.
+             */
+            openMoveJobs() {
+                this.$refs.moveJobs.open(this.nameSearchPhrase);
+            },
+
+
+            /**
+             * Show the outcome of a move and reload the jobs.
+             */
+            jobsMoved(result) {
+                this.showAlert('success', 'Moved ' + result.moved + (result.moved === 1 ? ' job' : ' jobs') + ' to the "' + result.to_queue + '" queue.'
+                    + (result.skipped ? ' ' + result.skipped + ' were skipped, as they were no longer waiting.' : ''));
+
+                this.resetPagination();
+
+                this.loadJobs();
+            },
+
+
+            /**
              * Update the page title.
              */
             updatePageTitle() {
@@ -400,6 +423,10 @@
                 <h2 class="h6 m-0" v-else>Jobs</h2>
 
                 <div class="d-flex align-items-center">
+                    <button v-if="queue" class="btn btn-secondary btn-sm me-2 text-nowrap" @click="openMoveJobs">
+                        Move Jobs
+                    </button>
+
                     <button v-if="queue" class="btn btn-danger btn-sm me-3 text-nowrap" :disabled="emptying" @click="emptyQueue">
                         Empty Queue
                     </button>
@@ -490,5 +517,7 @@
                 <button @click="next" class="btn btn-secondary btn-sm" :disabled="!hasNextPage">Next</button>
             </div>
         </div>
+
+        <move-jobs v-if="queue" ref="moveJobs" :queue="queue" :connection="queueConnection" @moved="jobsMoved"></move-jobs>
     </div>
 </template>
