@@ -49,6 +49,20 @@ class JobsMoved
     public $delayed;
 
     /**
+     * Where the move was started, such as "dashboard" or "command".
+     *
+     * @var string|null
+     */
+    public $origin;
+
+    /**
+     * The user who moved the jobs, when known.
+     *
+     * @var mixed
+     */
+    public $user;
+
+    /**
      * Create a new event instance.
      *
      * @param  string  $connection
@@ -57,15 +71,19 @@ class JobsMoved
      * @param  string  $to
      * @param  array<int, string>  $payloads
      * @param  bool  $delayed
+     * @param  string|null  $origin
+     * @param  mixed  $user
      * @return void
      */
-    public function __construct($connection, $from, $toConnection, $to, $payloads, $delayed = false)
+    public function __construct($connection, $from, $toConnection, $to, $payloads, $delayed = false, $origin = null, $user = null)
     {
         $this->connection = $connection;
         $this->from = $from;
         $this->toConnection = $toConnection;
         $this->to = $to;
         $this->delayed = $delayed;
+        $this->origin = $origin;
+        $this->user = $user;
 
         $this->payloads = collect($payloads)->map(fn ($payload) => new JobPayload($payload));
     }

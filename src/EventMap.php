@@ -49,6 +49,7 @@ trait EventMap
         Events\JobsMoved::class => [
             Listeners\MarkJobsAsMoved::class,
             Listeners\TrackUniqueLocks::class.'@moved',
+            Listeners\LogJobLifecycle::class.'@moved',
         ],
 
         \Illuminate\Queue\Events\JobProcessing::class => [

@@ -11,12 +11,13 @@ use Laravel\Horizon\Events\JobsMoved;
 use Laravel\Horizon\JobMover;
 use Laravel\Horizon\Locks\InsightRepository;
 use Laravel\Horizon\Locks\LockIndex;
+use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
 use Laravel\Horizon\Tests\Feature\Concerns\InteractsWithUniqueLocks;
 use Laravel\Horizon\Tests\IntegrationTest;
 
 class JobMoverTest extends IntegrationTest
 {
-    use InteractsWithUniqueLocks;
+    use CapturesJobLogs, InteractsWithUniqueLocks;
 
     public function test_ready_jobs_are_moved_before_delayed_jobs_up_to_the_limit()
     {
@@ -147,6 +148,35 @@ class JobMoverTest extends IntegrationTest
         $this->assertSame('held', $locks[0]['state']);
     }
 
+    public function test_moves_are_logged_with_their_counts_and_who_moved_the_jobs()
+    {
+        Queue::push(new Jobs\BasicJob);
+        Queue::push(new Jobs\BasicJob);
+        Queue::later(60, new Jobs\ConditionallyFailingJob);
+
+        $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both', 'origin' => 'dashboard', 'user' => 7]);
+
+        $records = collect($this->records())->where('event', 'queue.jobs_moved')->values();
+
+        $this->assertCount(2, $records);
+        $this->assertSame('warning', $records[0]['level']);
+        $this->assertSame('Moved 2 jobs from [redis:default] to [redis:low]', $records[0]['message']);
+        $this->assertSame([
+            'event' => 'queue.jobs_moved',
+            'connection' => 'redis',
+            'queue' => 'default',
+            'to_connection' => 'redis',
+            'to_queue' => 'low',
+            'delayed' => false,
+            'count' => 2,
+            'jobs' => [Jobs\BasicJob::class => 2],
+            'origin' => 'dashboard',
+            'user' => 7,
+        ], $records[0]['context']);
+        $this->assertSame('Moved 1 delayed job from [redis:default] to [redis:low]', $records[1]['message']);
+        $this->assertSame([Jobs\ConditionallyFailingJob::class => 1], $records[1]['context']['jobs']);
+    }
+
     public function test_jobs_can_not_be_moved_onto_the_queue_they_wait_on()
     {
         config(['queue.connections.redis-long' => array_merge(config('queue.connections.redis'), ['retry_after' => 600])]);
@@ -197,6 +227,19 @@ class JobMoverTest extends IntegrationTest
         }
 
         $this->fail('The move was not refused.');
+    }
+
+    /**
+     * Configure the environment.
+     *
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return void
+     */
+    protected function getEnvironmentSetUp($app)
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $this->captureJobLogs($app);
     }
 
     /**

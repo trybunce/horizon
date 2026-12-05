@@ -53,11 +53,13 @@ class JobMover
     /**
      * Move the jobs waiting on the given queue onto another queue, ready jobs before delayed jobs.
      *
+     * The "origin" and "user" options tell who started the move, for the log.
+     *
      * @param  string  $connection
      * @param  string  $from
      * @param  string  $toConnection
      * @param  string  $to
-     * @param  array{source?: string, limit?: int|null}  $options
+     * @param  array{source?: string, limit?: int|null, origin?: string|null, user?: mixed}  $options
      * @return array{moved: int, skipped: int, dry_run: bool}
      *
      * @throws \InvalidArgumentException
@@ -73,7 +75,7 @@ class JobMover
         $moved = 0;
 
         foreach ($types as $type) {
-            $moved += $this->moveInChunks($source, $from, $target, $to, $type, $limit - $moved);
+            $moved += $this->moveInChunks($source, $from, $target, $to, $type, $limit - $moved, $options);
         }
 
         return ['moved' => $moved, 'skipped' => 0, 'dry_run' => false];
@@ -167,9 +169,10 @@ class JobMover
      * @param  string  $to
      * @param  string  $type  "ready" or "delayed"
      * @param  int  $limit
+     * @param  array  $options
      * @return int
      */
-    protected function moveInChunks(RedisQueue $source, $from, RedisQueue $target, $to, $type, $limit)
+    protected function moveInChunks(RedisQueue $source, $from, RedisQueue $target, $to, $type, $limit, array $options)
     {
         $moved = 0;
 
@@ -185,7 +188,8 @@ class JobMover
             $moved += count($chunk);
 
             $this->events->dispatch(new JobsMoved(
-                $source->getConnectionName(), $from, $target->getConnectionName(), $to, $chunk, $type === 'delayed'
+                $source->getConnectionName(), $from, $target->getConnectionName(), $to, $chunk,
+                $type === 'delayed', $options['origin'] ?? null, $options['user'] ?? null
             ));
         }
 
