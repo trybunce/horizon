@@ -76,12 +76,43 @@ class FailureGroupsTest extends IntegrationTest
 
         $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
 
-        foreach (['', ':queues', ':jobs'] as $suffix) {
+        foreach (['', ':queues', ':jobs', ':buckets'] as $suffix) {
             $ttl = Redis::connection('horizon')->ttl('failure_group:'.$fingerprint.$suffix);
 
             $this->assertGreaterThan(3500, $ttl);
             $this->assertLessThanOrEqual(3600, $ttl);
         }
+    }
+
+    public function test_failures_are_counted_in_ten_minute_buckets_over_a_day()
+    {
+        $this->failJob(new Jobs\DeclinedChargeJob(1));
+        $this->travel(60)->seconds();
+        $this->failJob(new Jobs\DeclinedChargeJob(2));
+        $this->travel(640)->seconds();
+        $this->failJob(new Jobs\DeclinedChargeJob(3));
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        $sparklines = app(FailureGroupRepository::class)->sparklines([$fingerprint, sha1('missing')]);
+
+        $this->assertCount(144, $sparklines['labels']);
+        $this->assertSame(static::NOW + 600, end($sparklines['labels']));
+        $this->assertSame(static::NOW + 600 - 143 * 600, $sparklines['labels'][0]);
+        $this->assertSame([2, 1], array_slice($sparklines['counts'][$fingerprint], -2));
+        $this->assertSame(3, array_sum($sparklines['counts'][$fingerprint]));
+        $this->assertSame(array_fill(0, 144, 0), $sparklines['counts'][sha1('missing')]);
+    }
+
+    public function test_buckets_older_than_a_day_are_dropped_when_the_group_fails_again()
+    {
+        $this->failJob(new Jobs\DeclinedChargeJob(1));
+        $this->travel(144 * 600)->seconds();
+        $this->failJob(new Jobs\DeclinedChargeJob(2));
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        $this->assertEquals([static::NOW + 144 * 600], Redis::connection('horizon')->hkeys('failure_group:'.$fingerprint.':buckets'));
     }
 
     public function test_recording_tells_if_the_failure_started_its_group()

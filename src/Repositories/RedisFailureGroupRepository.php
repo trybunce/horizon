@@ -9,7 +9,7 @@ use Laravel\Horizon\FailureFingerprint;
 
 class RedisFailureGroupRepository implements FailureGroupRepository
 {
-    use UsesClusterAwarePipeline;
+    use UsesClusterAwarePipeline, UsesTrendBuckets;
 
     /**
      * The number of characters of the sample message kept with a group.
@@ -17,6 +17,20 @@ class RedisFailureGroupRepository implements FailureGroupRepository
      * @var int
      */
     const MESSAGE_LENGTH = 1000;
+
+    /**
+     * The number of seconds of each bucket of failures counted for the sparkline.
+     *
+     * @var int
+     */
+    const BUCKET_LENGTH = 600;
+
+    /**
+     * The number of buckets of failures kept for the sparkline, one day.
+     *
+     * @var int
+     */
+    const BUCKETS_KEPT = 144;
 
     /**
      * The Redis connection instance.
@@ -39,8 +53,8 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     /**
      * Record the given failed job in the group of its fingerprint.
      *
-     * The group, its jobs and its queues expire when no job failed in it for the failed job retention,
-     * as the jobs themselves are gone by then.
+     * The failure is also counted in its ten minute bucket. The group, its jobs, queues and buckets
+     * expire when no job failed in it for the failed job retention, as the jobs are gone by then.
      *
      * @param  \Laravel\Horizon\FailureFingerprint  $fingerprint
      * @param  string  $id
@@ -68,7 +82,10 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             $pipe->sadd($key.':queues', $queue);
             $pipe->zadd($key.':jobs', $now->format('U.u'), $id);
 
-            foreach ([$key, $key.':queues', $key.':jobs'] as $groupKey) {
+            $pipe->hincrby($key.':buckets', $bucket = $this->bucket(), 1);
+            $pipe->hdel($key.':buckets', $this->oldestBucket($bucket) - $this->interval());
+
+            foreach ([$key, $key.':queues', $key.':jobs', $key.':buckets'] as $groupKey) {
                 $pipe->expire($groupKey, $this->retention());
             }
 
@@ -87,6 +104,31 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     public function find($fingerprint)
     {
         return $this->findMany([$fingerprint])[0];
+    }
+
+    /**
+     * Get the start of each ten minute bucket of the last day and the failures of each group in them.
+     *
+     * @param  array<int, string>  $fingerprints
+     * @return array{labels: array<int, int>, counts: array<string, array<int, int>>}
+     */
+    public function sparklines(array $fingerprints)
+    {
+        $labels = $this->buckets();
+
+        $results = array_values($this->pipeline(function ($pipe) use ($fingerprints, $labels) {
+            foreach ($fingerprints as $fingerprint) {
+                $pipe->hmget($this->key($fingerprint).':buckets', $labels);
+            }
+        }));
+
+        $counts = [];
+
+        foreach (array_values($fingerprints) as $index => $fingerprint) {
+            $counts[$fingerprint] = array_map('intval', array_values((array) ($results[$index] ?? [])) ?: array_fill(0, count($labels), 0));
+        }
+
+        return ['labels' => $labels, 'counts' => $counts];
     }
 
     /**
@@ -157,6 +199,26 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     protected function wasSet($result)
     {
         return $result === true || (int) $result === 1;
+    }
+
+    /**
+     * Get the length of a sparkline bucket in seconds.
+     *
+     * @return int
+     */
+    protected function interval()
+    {
+        return static::BUCKET_LENGTH;
+    }
+
+    /**
+     * Get the number of sparkline buckets kept.
+     *
+     * @return int
+     */
+    protected function bucketsKept()
+    {
+        return static::BUCKETS_KEPT;
     }
 
     /**

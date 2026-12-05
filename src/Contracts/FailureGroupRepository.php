@@ -23,4 +23,12 @@ interface FailureGroupRepository
      * @return object|null
      */
     public function find($fingerprint);
+
+    /**
+     * Get the start of each ten minute bucket of the last day and the failures of each group in them.
+     *
+     * @param  array<int, string>  $fingerprints
+     * @return array{labels: array<int, int>, counts: array<string, array<int, int>>}
+     */
+    public function sparklines(array $fingerprints);
 }
