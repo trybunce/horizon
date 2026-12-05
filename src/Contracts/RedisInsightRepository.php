@@ -18,4 +18,11 @@ interface RedisInsightRepository
      * @return array|null
      */
     public function latest();
+
+    /**
+     * Get the memory and evictions of each server over the trends window.
+     *
+     * @return array{labels: array<int, int>, connections: object}
+     */
+    public function trends();
 }
