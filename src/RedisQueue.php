@@ -198,7 +198,7 @@ class RedisQueue extends BaseQueue
         }
 
         $source = $this->queueKey($from);
-        $destination = $this->queueKey($to);
+        $destination = $target->queueKey($to);
 
         return $this->getConnection()->eval(
             LuaScripts::moveReady(), 4, $source, $source.':notify', $destination, $destination.':notify', $limit, ...$payloads
@@ -268,7 +268,7 @@ class RedisQueue extends BaseQueue
         }
 
         return $this->getConnection()->eval(
-            LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $this->queueKey($to).':delayed', $limit, ...$payloads
+            LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $target->queueKey($to).':delayed', $limit, ...$payloads
         ) ?: [];
     }
 

@@ -152,6 +152,28 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame(0, Redis::connection()->llen('queues:low'));
     }
 
+    public function test_jobs_are_moved_onto_the_key_the_target_connection_resolves()
+    {
+        $target = new class(app('redis'), 'default', 'default') extends RedisQueue
+        {
+            protected function queueKey($queue)
+            {
+                return 'queues:forwarded-'.$queue;
+            }
+        };
+
+        $ready = Queue::push(new Jobs\BasicJob);
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+
+        Queue::connection('redis')->moveReady('default', 'low', 10, $target);
+        Queue::connection('redis')->moveDelayed('default', 'low', 10, $target);
+
+        $this->assertSame([$ready], $this->ids($this->ready('forwarded-low')));
+        $this->assertSame([$delayed], $this->ids(array_keys($this->delayed('forwarded-low'))));
+        $this->assertSame(1, Redis::connection()->llen('queues:forwarded-low:notify'));
+        $this->assertSame(0, Redis::connection()->exists('queues:low', 'queues:low:delayed'));
+    }
+
     public function test_the_copy_is_removed_again_when_the_ready_job_left_the_source_queue()
     {
         Queue::push(new Jobs\BasicJob);
