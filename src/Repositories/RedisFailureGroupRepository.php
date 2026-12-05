@@ -135,6 +135,42 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Get a page of groups, the most recently seen first, after the given index.
+     *
+     * Each group has the index it was found at, which the next page starts after.
+     *
+     * @param  int|null  $afterIndex
+     * @param  int  $limit
+     * @return \Illuminate\Support\Collection
+     */
+    public function paginate($afterIndex = null, $limit = 50)
+    {
+        $index = max(-1, (int) ($afterIndex ?? -1)) + 1;
+        $limit = max(1, (int) $limit);
+        $groups = [];
+
+        while (count($groups) < $limit &&
+            ! empty($fingerprints = $this->connection()->zrevrange('failure_groups', $index, $index + $limit - 1) ?: [])) {
+            foreach ($this->findMany($fingerprints) as $group) {
+                // Groups that expired before they were trimmed are skipped...
+                if ($group) {
+                    $group->index = $index;
+
+                    $groups[] = $group;
+                }
+
+                $index++;
+
+                if (count($groups) === $limit) {
+                    break;
+                }
+            }
+        }
+
+        return collect($groups);
+    }
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint

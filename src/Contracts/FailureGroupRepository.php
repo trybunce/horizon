@@ -25,6 +25,15 @@ interface FailureGroupRepository
     public function find($fingerprint);
 
     /**
+     * Get a page of groups, the most recently seen first, after the given index.
+     *
+     * @param  int|null  $afterIndex
+     * @param  int  $limit
+     * @return \Illuminate\Support\Collection
+     */
+    public function paginate($afterIndex = null, $limit = 50);
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint
