@@ -95,6 +95,17 @@ class JobMoverTest extends IntegrationTest
         $this->assertSame(1, Redis::connection()->zcard('queues:default:delayed'));
     }
 
+    public function test_all_the_given_jobs_are_moved_when_no_limit_is_given()
+    {
+        config(['horizon.move.chunk' => 500]);
+
+        $ids = collect(range(1, JobMover::DEFAULT_LIMIT + 1))->map(fn () => Queue::push(new Jobs\BasicJob))->all();
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['ids' => $ids]);
+
+        $this->assertSame(['moved' => JobMover::DEFAULT_LIMIT + 1, 'skipped' => 0, 'dry_run' => false], $result);
+    }
+
     public function test_given_jobs_that_left_the_queue_are_skipped()
     {
         $id = Queue::push(new Jobs\BasicJob);

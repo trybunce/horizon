@@ -71,11 +71,12 @@ class JobMover
     /**
      * Move the jobs waiting on the given queue onto another queue, ready jobs before delayed jobs.
      *
-     * Given "ids", only those jobs are moved, in the given order. Given a "name", only the jobs whose
-     * class name or arguments match the search are moved, looking at no more than the configured
-     * number of jobs of each source. Jobs that are no longer waiting on the queue by then are
-     * skipped. A "dry_run" counts the jobs that would be moved, with a few of them, instead.
-     * The "origin" and "user" options tell who moved the jobs.
+     * Given "ids", only those jobs are moved, in the given order, all of them unless a "limit" is
+     * given. Given a "name", only the jobs whose class name or arguments match the search are
+     * moved, looking at no more than the configured number of jobs of each source. Jobs that
+     * are no longer waiting on the queue by then are skipped. A "dry_run" counts the jobs
+     * that would be moved, with a few of them, instead. The "origin" and "user" options
+     * tell who moved the jobs.
      *
      * @param  string  $connection
      * @param  string  $from
@@ -92,11 +93,12 @@ class JobMover
 
         $types = $this->types($options['source'] ?? 'ready');
 
-        $limit = $this->limit($options['limit'] ?? null);
+        $ids = isset($options['ids']) ? array_values(array_unique((array) $options['ids'])) : null;
+
+        // All of the given jobs are moved unless a limit says otherwise...
+        $limit = $this->limit($options['limit'] ?? (is_null($ids) ? null : min(max(1, count($ids)), static::MAX_LIMIT)));
 
         $search = filled($options['name'] ?? null) ? new JobSearch($options['name']) : null;
-
-        $ids = isset($options['ids']) ? array_values(array_unique((array) $options['ids'])) : null;
 
         if ($options['dry_run'] ?? false) {
             return $this->preview($source, $from, $types, $limit, $search, $ids);
