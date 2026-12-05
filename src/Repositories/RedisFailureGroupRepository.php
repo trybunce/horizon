@@ -55,6 +55,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
      *
      * The failure is also counted in its ten minute bucket. The group, its jobs, queues and buckets
      * expire when no job failed in it for the failed job retention, as the jobs are gone by then.
+     * The failed job keeps its fingerprint and its exception's class and message.
      *
      * @param  \Laravel\Horizon\FailureFingerprint  $fingerprint
      * @param  string  $id
@@ -90,6 +91,15 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             }
 
             $pipe->zadd('failure_groups', $now->getTimestamp(), $fingerprint->hash);
+
+            // The failed job was just stored with the same expiration, which is set again in case it was not...
+            $pipe->hmset($id, [
+                'fingerprint' => $fingerprint->hash,
+                'exception_class' => $fingerprint->exception,
+                'exception_message' => mb_substr($fingerprint->message, 0, static::MESSAGE_LENGTH),
+            ]);
+
+            $pipe->expire($id, $this->retention());
         });
 
         return $this->wasSet($results[0]) ? 'new' : 'seen';

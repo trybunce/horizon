@@ -50,6 +50,23 @@ class FailureGroupsTest extends IntegrationTest
         $this->assertSame([$first, $second], Redis::connection('horizon')->zrange('failure_group:'.$fingerprints[0].':jobs', 0, -1));
     }
 
+    public function test_failed_jobs_keep_their_fingerprint_and_exception_class_and_message()
+    {
+        $id = $this->failJob(new Jobs\DeclinedChargeJob(str_repeat('x', 1200)));
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        [$stored, $class, $message] = Redis::connection('horizon')->hmget($id, ['fingerprint', 'exception_class', 'exception_message']);
+
+        $this->assertSame($fingerprint, $stored);
+        $this->assertSame(RuntimeException::class, $class);
+        $this->assertSame(1000, mb_strlen($message));
+        $this->assertStringStartsWith('Card for invoice xxx', $message);
+        $this->assertSame(1000, mb_strlen(app(FailureGroupRepository::class)->find($fingerprint)->message));
+        $this->assertSame('failed', Redis::connection('horizon')->hget($id, 'status'));
+        $this->assertGreaterThan(0, Redis::connection('horizon')->ttl($id));
+    }
+
     public function test_jobs_that_fail_differently_are_grouped_apart()
     {
         $this->failJob(new Jobs\DeclinedChargeJob(1));
