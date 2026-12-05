@@ -59,6 +59,17 @@ class FailureFingerprintTest extends IntegrationTest
             'loopback ipv6' => ['Listening on ::1', 'Listening on {ip}'],
             'static method is no ipv6' => ['Call to undefined method App\\Models\\Feed::add()', 'Call to undefined method App\\Models\\Feed::add()'],
             'time is no ipv6' => ['Expired at 10:30:00', 'Expired at 10:30:00'],
+            'double quoted string' => ['Unknown status "on hold" for invoice', 'Unknown status "{str}" for invoice'],
+            'escaped quote in double quoted string' => ['Bad JSON "{\\"a\\": true}" given', 'Bad JSON "{str}" given'],
+            'single quoted string' => ["Unknown column 'nickname' in 'field list'", "Unknown column '{str}' in '{str}'"],
+            'apostrophes' => ["Can't find the user's invoice", "Can't find the user's invoice"],
+            'unix path' => ['file_put_contents(/var/www/storage/app/report.csv): Failed to open stream', 'file_put_contents({path}): Failed to open stream'],
+            'relative path' => ['Missing ./storage/framework/views directory', 'Missing {path} directory'],
+            'home path' => ['Missing ~/.ssh/known_hosts file', 'Missing {path} file'],
+            'path holding an id' => ['Missing /srv/releases/3f9a2b7c1d/.env', 'Missing {path}'],
+            'windows path' => ['Unable to write C:\\inetpub\\wwwroot\\storage\\app.log here', 'Unable to write {path} here'],
+            'class name is no path' => ['Target [App\\Contracts\\Billing] is not instantiable', 'Target [App\\Contracts\\Billing] is not instantiable'],
+            'fraction is no path' => ['Disk is 3/4 full and/or slow', 'Disk is 3/4 full and/or slow'],
         ];
     }
 
