@@ -48,5 +48,6 @@ class HorizonServer extends Server
         Tools\GetTrends::class,
         Tools\ListBatches::class,
         Tools\GetBatch::class,
+        Tools\GetRedisInsight::class,
     ];
 }
