@@ -848,6 +848,8 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     /**
      * Point the records of the given jobs at the queue they were moved to.
      *
+     * Like a push, the move is noted for the checks that look for queues no supervisor works.
+     *
      * @param  string  $connection
      * @param  string  $queue
      * @param  \Illuminate\Support\Collection  $payloads
@@ -855,6 +857,14 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      */
     public function moved($connection, $queue, Collection $payloads)
     {
+        if (AlertManager::recordsPushedQueues() && $payloads->isNotEmpty()) {
+            $this->pipeline(function ($pipe) use ($connection, $queue, $payloads) {
+                foreach ($payloads->map(fn ($payload) => $payload->decoded['displayName'] ?? null)->unique() as $name) {
+                    $pipe->zadd('alerts:pushed', CarbonImmutable::now()->getTimestamp(), json_encode([$connection, $queue, $name]));
+                }
+            });
+        }
+
         $ids = $payloads
             ->map(fn ($payload) => $payload->decoded['uuid'] ?? $payload->decoded['id'] ?? null)
             ->filter(fn ($id) => is_string($id) && $id !== '')

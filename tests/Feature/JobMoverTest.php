@@ -107,6 +107,21 @@ class JobMoverTest extends IntegrationTest
         $this->assertSame(1, Redis::connection()->llen('queues:low'));
     }
 
+    public function test_moved_jobs_count_as_pushed_onto_their_new_queue_for_the_alert_checks()
+    {
+        config(['horizon.alerts.enabled' => true]);
+
+        Queue::push(new Jobs\BasicJob);
+        Queue::push(new Jobs\ConditionallyFailingJob);
+
+        $this->mover()->move('redis', 'default', 'redis', 'low');
+
+        $this->assertSame(
+            [Jobs\BasicJob::class, Jobs\ConditionallyFailingJob::class],
+            app(JobRepository::class)->pushedQueues(0)['redis:low']
+        );
+    }
+
     public function test_jobs_can_not_be_moved_onto_the_queue_they_wait_on()
     {
         config(['queue.connections.redis-long' => array_merge(config('queue.connections.redis'), ['retry_after' => 600])]);
