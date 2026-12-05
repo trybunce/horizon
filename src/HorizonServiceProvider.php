@@ -233,6 +233,7 @@ class HorizonServiceProvider extends ServiceProvider
                 Console\InstallCommand::class,
                 Console\ListCommand::class,
                 Console\ListenCommand::class,
+                Console\MoveCommand::class,
                 Console\PauseCommand::class,
                 Console\PauseSupervisorCommand::class,
                 Console\PublishCommand::class,
