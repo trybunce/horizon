@@ -58,7 +58,7 @@ class FailureFingerprintTest extends IntegrationTest
             'full ipv6' => ['Blocked 2001:0db8:85a3:0000:0000:8a2e:0370:7334', 'Blocked {ip}'],
             'loopback ipv6' => ['Listening on ::1', 'Listening on {ip}'],
             'static method is no ipv6' => ['Call to undefined method App\\Models\\Feed::add()', 'Call to undefined method App\\Models\\Feed::add()'],
-            'time is no ipv6' => ['Expired at 10:30:00', 'Expired at 10:30:00'],
+            'time is no ipv6' => ['Expired at 10:30:00', 'Expired at {n}:{n}:{n}'],
             'double quoted string' => ['Unknown status "on hold" for invoice', 'Unknown status "{str}" for invoice'],
             'escaped quote in double quoted string' => ['Bad JSON "{\\"a\\": true}" given', 'Bad JSON "{str}" given'],
             'single quoted string' => ["Unknown column 'nickname' in 'field list'", "Unknown column '{str}' in '{str}'"],
@@ -69,7 +69,16 @@ class FailureFingerprintTest extends IntegrationTest
             'path holding an id' => ['Missing /srv/releases/3f9a2b7c1d/.env', 'Missing {path}'],
             'windows path' => ['Unable to write C:\\inetpub\\wwwroot\\storage\\app.log here', 'Unable to write {path} here'],
             'class name is no path' => ['Target [App\\Contracts\\Billing] is not instantiable', 'Target [App\\Contracts\\Billing] is not instantiable'],
-            'fraction is no path' => ['Disk is 3/4 full and/or slow', 'Disk is 3/4 full and/or slow'],
+            'fraction is no path' => ['Disk is 3/4 full and/or slow', 'Disk is {n}/{n} full and/or slow'],
+            'number' => ['Order 1234 not found', 'Order {n} not found'],
+            'decimal number' => ['Timed out after 30.5 seconds', 'Timed out after {n} seconds'],
+            'error codes' => ['SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry', 'SQLSTATE[{n}]: Integrity constraint violation: {n} Duplicate entry'],
+            'number after an underscore or dash' => ['Lock order_42 and order-43 failed', 'Lock order_{n} and order-{n} failed'],
+            'numbers inside words' => ['Charset utf8mb4 needs sha1, v2 and HY000', 'Charset utf8mb4 needs sha1, v2 and HY000'],
+            'everything at once' => [
+                "Job 7 for ada@example.com failed: GET https://api.acme.test/u/7 said 'busy' from 10.0.0.1 at /srv/app/x.php line 12",
+                "Job {n} for {email} failed: GET {url} said '{str}' from {ip} at {path} line {n}",
+            ],
         ];
     }
 

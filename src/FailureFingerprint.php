@@ -35,6 +35,8 @@ class FailureFingerprint
         '/"(?:[^"\\\\]|\\\\.)*"/' => '"{str}"',
         // A single quote inside a word is an apostrophe, as in "can't"...
         '/(?<!\w)\'(?:[^\'\\\\]|\\\\.)*\'(?!\w)/' => '\'{str}\'',
+        // Numbers inside words, as in "utf8mb4" or "sha1", are part of the word...
+        '/(?<![a-z\d])\d+(?:\.\d+)?(?![a-z\d])/i' => '{n}',
     ];
 
     /**
