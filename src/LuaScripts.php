@@ -171,6 +171,37 @@ LUA;
     }
 
     /**
+     * Record the size of a pushed payload for each of its subjects, such as its job class and queue.
+     *
+     * KEYS[1] - The name of the payload sizes hash of the current trend bucket
+     * ARGV[1] - The number of seconds to keep the bucket
+     * ARGV[2] - The size of the payload in bytes
+     * ARGV[3...] - The JSON encoded subjects
+     *
+     * @return string
+     */
+    public static function recordPayloadSize()
+    {
+        return <<<'LUA'
+            local size = tonumber(ARGV[2])
+
+            for i = 3, #ARGV do
+                local subject = ARGV[i]
+                local max = redis.call('hget', KEYS[1], 'max:' .. subject)
+
+                redis.call('hincrby', KEYS[1], 'count:' .. subject, 1)
+                redis.call('hincrby', KEYS[1], 'bytes:' .. subject, size)
+
+                if not max or size > tonumber(max) then
+                    redis.call('hset', KEYS[1], 'max:' .. subject, size)
+                end
+            end
+
+            redis.call('expire', KEYS[1], ARGV[1])
+LUA;
+    }
+
+    /**
      * Register the tasks a scheduler considers on a tick.
      *
      * KEYS[1] - The name of the tasks hash

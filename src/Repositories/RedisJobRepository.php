@@ -12,11 +12,13 @@ use Laravel\Horizon\Alerts\AlertManager;
 use Laravel\Horizon\Contracts\CountsFailedJobsByQueue;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\ListsJobsByState;
+use Laravel\Horizon\Contracts\PayloadSizeRepository;
 use Laravel\Horizon\Contracts\RecordsPushedQueues;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\JobSearch;
 use Laravel\Horizon\LuaScripts;
 use Laravel\Horizon\MasterSupervisor;
+use Laravel\Horizon\PayloadSizes;
 
 class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, ListsJobsByState, RecordsPushedQueues
 {
@@ -651,7 +653,29 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
                     $connection, $queue, $payload->decoded['displayName'] ?? null,
                 ]));
             }
+
+            if (PayloadSizes::shouldRecord()) {
+                $this->recordPayloadSize($pipe, $connection, $queue, $payload);
+            }
         });
+    }
+
+    /**
+     * Add the recording of the pushed payload's size to the given pipeline.
+     *
+     * @param  mixed  $pipe
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  \Laravel\Horizon\JobPayload  $payload
+     * @return void
+     */
+    protected function recordPayloadSize($pipe, $connection, $queue, JobPayload $payload)
+    {
+        $sizes = app(PayloadSizeRepository::class);
+
+        if (method_exists($sizes, 'recordOn')) {
+            $sizes->recordOn($pipe, $connection, $queue, $payload->displayName() ?? 'Unknown', strlen($payload->value));
+        }
     }
 
     /**

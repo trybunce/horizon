@@ -319,6 +319,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Payload Sizes
+    |--------------------------------------------------------------------------
+    |
+    | Horizon records the size of every payload pushed onto a queue, per job
+    | class and per queue, in the trend intervals above. The sizes are kept
+    | in the same Redis call that stores the pushed job, adding no trips.
+    |
+    */
+
+    'payloads' => [
+        'enabled' => env('HORIZON_PAYLOAD_SIZES', true),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Prometheus Export
     |--------------------------------------------------------------------------
     |

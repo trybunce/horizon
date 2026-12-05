@@ -35,6 +35,7 @@ trait ServiceBindings
         Contracts\JobRepository::class => Repositories\RedisJobRepository::class,
         Contracts\MasterSupervisorRepository::class => Repositories\RedisMasterSupervisorRepository::class,
         Contracts\MetricsRepository::class => Repositories\RedisMetricsRepository::class,
+        Contracts\PayloadSizeRepository::class => Repositories\RedisPayloadSizeRepository::class,
         Contracts\ProcessRepository::class => Repositories\RedisProcessRepository::class,
         Contracts\ScheduleRepository::class => Repositories\RedisScheduleRepository::class,
         Contracts\SupervisorRepository::class => Repositories\RedisSupervisorRepository::class,

@@ -1,0 +1,100 @@
+<?php
+
+namespace Laravel\Horizon\Tests\Feature;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
+use Laravel\Horizon\Contracts\PayloadSizeRepository;
+use Laravel\Horizon\Tests\Feature\Concerns\SwitchesRedisClients;
+use Laravel\Horizon\Tests\IntegrationTest;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+class PayloadSizesTest extends IntegrationTest
+{
+    use SwitchesRedisClients;
+
+    /**
+     * The time the tests are frozen at, the start of a trend bucket.
+     */
+    const NOW = 1700000100;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::NOW));
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    #[DataProvider('redisClients')]
+    public function test_payload_sizes_are_recorded_per_job_class_and_queue($client)
+    {
+        $this->useRedisClient($client);
+
+        Queue::push(new Jobs\BasicJob);
+        Queue::push(new Jobs\JobWithArguments(str_repeat('a', 2000), 10, 'secret'));
+        Queue::push(new Jobs\JobWithArguments('b', 20, 'secret'), '', 'emails');
+
+        [$basic, $large] = array_map('strlen', Redis::connection('default')->lrange('queues:default', 0, -1));
+        [$small] = array_map('strlen', Redis::connection('default')->lrange('queues:emails', 0, -1));
+
+        $sizes = resolve(PayloadSizeRepository::class)->sizes();
+
+        $this->assertSame([
+            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large],
+            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic],
+        ], $sizes['jobs']);
+
+        $this->assertSame([
+            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large],
+            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small],
+        ], $sizes['queues']);
+    }
+
+    public function test_delayed_front_of_queue_and_raw_pushes_are_recorded()
+    {
+        Queue::later(30, new Jobs\BasicJob);
+        Queue::push(new Jobs\FrontOfQueueJob(5));
+        Queue::pushRaw(json_encode(['uuid' => (string) Str::uuid(), 'displayName' => 'App\Jobs\Raw', 'job' => 'x', 'data' => []]), 'raw');
+
+        $delayed = strlen(Redis::connection('default')->zrange('queues:default:delayed', 0, -1)[0]);
+        $front = strlen(Redis::connection('default')->lrange('queues:default', 0, -1)[0]);
+        $raw = strlen(Redis::connection('default')->lrange('queues:raw', 0, -1)[0]);
+
+        $jobs = collect(resolve(PayloadSizeRepository::class)->sizes()['jobs'])->keyBy('name');
+
+        $this->assertSame($delayed, $jobs[Jobs\BasicJob::class]['max']);
+        $this->assertSame($front, $jobs[Jobs\FrontOfQueueJob::class]['max']);
+        $this->assertSame($raw, $jobs['App\Jobs\Raw']['max']);
+    }
+
+    public function test_sizes_older_than_the_trend_retention_are_left_out()
+    {
+        config(['horizon.trends' => ['interval' => 15, 'retention' => 1]]);
+
+        Queue::push(new Jobs\BasicJob);
+
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::NOW + 3600));
+        Queue::push(new Jobs\JobWithArguments('a', 1, 'secret'));
+
+        $this->assertSame([Jobs\JobWithArguments::class], array_column(resolve(PayloadSizeRepository::class)->sizes()['jobs'], 'name'));
+    }
+
+    public function test_nothing_is_recorded_when_disabled()
+    {
+        config(['horizon.payloads.enabled' => false]);
+
+        Queue::push(new Jobs\BasicJob);
+
+        $this->assertSame(['jobs' => [], 'queues' => []], resolve(PayloadSizeRepository::class)->sizes());
+        $this->assertSame([], Redis::connection('horizon')->keys('payloads:*'));
+    }
+}
