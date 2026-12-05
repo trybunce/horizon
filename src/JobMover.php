@@ -25,6 +25,13 @@ class JobMover
     const MAX_LIMIT = 10000;
 
     /**
+     * The number of jobs a dry run shows.
+     *
+     * @var int
+     */
+    const SAMPLE_SIZE = 5;
+
+    /**
      * The queue factory implementation.
      *
      * @var \Illuminate\Contracts\Queue\Factory
@@ -66,14 +73,15 @@ class JobMover
      * Given "ids", only those jobs are moved, in the given order. Given a "name", only the jobs whose
      * class name or arguments match the search are moved, looking at no more than the configured
      * number of jobs of each source. Jobs that are no longer waiting on the queue by then are
-     * skipped. The "origin" and "user" options tell who moved the jobs.
+     * skipped. A "dry_run" counts the jobs that would be moved, with a few of them, instead.
+     * The "origin" and "user" options tell who moved the jobs.
      *
      * @param  string  $connection
      * @param  string  $from
      * @param  string  $toConnection
      * @param  string  $to
-     * @param  array{source?: string, limit?: int|null, ids?: array<int, string>|null, name?: string|null, origin?: string|null, user?: mixed}  $options
-     * @return array{moved: int, skipped: int, dry_run: bool}
+     * @param  array{source?: string, limit?: int|null, ids?: array<int, string>|null, name?: string|null, dry_run?: bool, origin?: string|null, user?: mixed}  $options
+     * @return array{moved: int, skipped: int, dry_run: bool, sample?: array<int, array{id: string|null, name: string|null, source: string}>}
      *
      * @throws \InvalidArgumentException
      */
@@ -87,10 +95,14 @@ class JobMover
 
         $search = filled($options['name'] ?? null) ? new JobSearch($options['name']) : null;
 
-        if (isset($options['ids'])) {
-            $ids = array_values(array_unique((array) $options['ids']));
+        $ids = isset($options['ids']) ? array_values(array_unique((array) $options['ids'])) : null;
 
-            $payloads = $this->waitingPayloads($ids, $connection, $from);
+        if ($options['dry_run'] ?? false) {
+            return $this->preview($source, $from, $types, $limit, $search, $ids);
+        }
+
+        if (! is_null($ids)) {
+            $payloads = $this->waitingPayloads($ids, $source->getConnectionName(), $from);
 
             $moved = $this->moveExactly(
                 $source, $from, $target, $to, $types, array_slice($search ? $this->matching($payloads, $search) : $payloads, 0, $limit), $options
@@ -120,6 +132,64 @@ class JobMover
         }
 
         return ['moved' => $moved, 'skipped' => 0, 'dry_run' => false];
+    }
+
+    /**
+     * Count the jobs the given move would move, with the first few of them, without moving any.
+     *
+     * Given jobs are counted as delayed or ready by their records.
+     *
+     * @param  \Laravel\Horizon\RedisQueue  $source
+     * @param  string  $from
+     * @param  array<int, string>  $types
+     * @param  int  $limit
+     * @param  \Laravel\Horizon\JobSearch|null  $search
+     * @param  array<int, string>|null  $ids
+     * @return array{moved: int, skipped: int, dry_run: bool, sample: array<int, array{id: string|null, name: string|null, source: string}>}
+     */
+    protected function preview(RedisQueue $source, $from, array $types, $limit, $search, $ids)
+    {
+        $count = 0;
+        $sample = [];
+
+        foreach ($types as $type) {
+            if (($remaining = $limit - $count) < 1) {
+                break;
+            }
+
+            if (! is_null($ids)) {
+                $payloads = $this->waitingPayloads($ids, $source->getConnectionName(), $from, $type);
+
+                $taken = count($payloads = array_slice($search ? $this->matching($payloads, $search) : $payloads, 0, $remaining));
+            } elseif ($search) {
+                $taken = count($payloads = $this->scan($source, $from, $type, $search, $remaining));
+            } else {
+                $taken = min($remaining, $type === 'delayed' ? $source->delayedCount($from) : $source->readyNow($from));
+
+                $payloads = $type === 'delayed'
+                    ? $source->delayedPayloads($from, 0, static::SAMPLE_SIZE - 1)
+                    : $source->readyPayloads($from, 0, static::SAMPLE_SIZE - 1);
+            }
+
+            $count += $taken;
+
+            foreach (array_slice($payloads, 0, min($taken, static::SAMPLE_SIZE - count($sample))) as $payload) {
+                $job = json_decode($payload, true);
+
+                $sample[] = [
+                    'id' => $job['uuid'] ?? $job['id'] ?? null,
+                    'name' => $job['displayName'] ?? null,
+                    'source' => $type,
+                ];
+            }
+        }
+
+        return [
+            'moved' => $count,
+            'skipped' => is_null($ids) ? 0 : count($ids) - $count,
+            'dry_run' => true,
+            'sample' => $sample,
+        ];
     }
 
     /**
@@ -356,13 +426,15 @@ class JobMover
      * @param  array<int, string>  $ids
      * @param  string  $connection
      * @param  string  $queue
+     * @param  string|null  $type  "ready", "delayed" or null for both
      * @return array<int, string>
      */
-    protected function waitingPayloads(array $ids, $connection, $queue)
+    protected function waitingPayloads(array $ids, $connection, $queue, $type = null)
     {
         return $this->jobs->getJobs($ids)
             ->filter(fn ($job) => $job->connection === $connection && $job->queue === $queue &&
                 $job->status === 'pending' && is_string($job->payload))
+            ->filter(fn ($job) => is_null($type) || ($type === 'delayed') === ((int) $job->delay > 0))
             ->pluck('payload')
             ->values()
             ->all();

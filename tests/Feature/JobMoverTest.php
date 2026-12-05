@@ -175,6 +175,62 @@ class JobMoverTest extends IntegrationTest
         $this->assertSame([$matching], $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
     }
 
+    public function test_a_dry_run_counts_the_jobs_that_would_be_moved_without_moving_them()
+    {
+        Event::fake([JobsMoved::class]);
+
+        $ready = [Queue::push(new Jobs\BasicJob), Queue::push(new Jobs\BasicJob)];
+        $delayed = Queue::later(60, new Jobs\ConditionallyFailingJob);
+        Queue::later(120, new Jobs\BasicJob);
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both', 'limit' => 3, 'dry_run' => true]);
+
+        $this->assertSame([
+            'moved' => 3,
+            'skipped' => 0,
+            'dry_run' => true,
+            'sample' => [
+                ['id' => $ready[0], 'name' => Jobs\BasicJob::class, 'source' => 'ready'],
+                ['id' => $ready[1], 'name' => Jobs\BasicJob::class, 'source' => 'ready'],
+                ['id' => $delayed, 'name' => Jobs\ConditionallyFailingJob::class, 'source' => 'delayed'],
+            ],
+        ], $result);
+
+        $this->assertSame(2, Redis::connection()->llen('queues:default'));
+        $this->assertSame(2, Redis::connection()->zcard('queues:default:delayed'));
+        $this->assertSame(0, Redis::connection()->exists('queues:low'));
+        Event::assertNotDispatched(JobsMoved::class);
+    }
+
+    public function test_a_dry_run_shows_no_more_than_a_few_jobs()
+    {
+        collect(range(1, 7))->each(fn () => Queue::push(new Jobs\BasicJob));
+
+        $result = $this->mover()->move('redis', 'default', 'redis', 'low', ['dry_run' => true]);
+
+        $this->assertSame(7, $result['moved']);
+        $this->assertCount(JobMover::SAMPLE_SIZE, $result['sample']);
+    }
+
+    public function test_a_dry_run_counts_the_matching_and_given_jobs()
+    {
+        Queue::push(new Jobs\BasicJob);
+        $matching = Queue::push(new Jobs\ConditionallyFailingJob);
+        $delayed = Queue::later(60, new Jobs\ConditionallyFailingJob);
+
+        $byName = $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both', 'name' => 'conditionally', 'dry_run' => true]);
+
+        $this->assertSame(2, $byName['moved']);
+        $this->assertSame([$matching, $delayed], array_column($byName['sample'], 'id'));
+
+        $byId = $this->mover()->move('redis', 'default', 'redis', 'low', ['ids' => [$matching, $delayed, 'missing'], 'dry_run' => true]);
+
+        $this->assertSame(1, $byId['moved']);
+        $this->assertSame(2, $byId['skipped']);
+        $this->assertSame([['id' => $matching, 'name' => Jobs\ConditionallyFailingJob::class, 'source' => 'ready']], $byId['sample']);
+        $this->assertSame(0, Redis::connection()->exists('queues:low', 'queues:low:delayed'));
+    }
+
     public function test_each_moved_chunk_is_announced()
     {
         config(['horizon.move.chunk' => 2]);
