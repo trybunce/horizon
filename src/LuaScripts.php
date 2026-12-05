@@ -427,6 +427,155 @@ LUA;
     }
 
     /**
+     * Get the Lua script for moving jobs from the front of one queue onto the back of another, keeping their order.
+     *
+     * Given payloads, one occurrence of each payload that is still on the queue is moved instead, in
+     * the given order. A notification is pushed for each moved job the way pushing a job does, and
+     * one is removed from the queue the job leaves the way popping it would.
+     *
+     * KEYS[1] - The queue to move the jobs from, for example: queues:foo
+     * KEYS[2] - The notification list of the queue to move the jobs from, for example: queues:foo:notify
+     * KEYS[3] - The queue to move the jobs to, for example: queues:bar
+     * KEYS[4] - The notification list of the queue to move the jobs to, for example: queues:bar:notify
+     * ARGV[1] - The maximum number of jobs to move
+     * ARGV[2...] - The raw payloads of the jobs to move (optional)
+     *
+     * @return string
+     */
+    public static function moveReady()
+    {
+        return <<<'LUA'
+            local limit = tonumber(ARGV[1])
+            local moved = {}
+
+            local function move(job)
+                redis.call('rpush', KEYS[3], job)
+                redis.call('rpush', KEYS[4], 1)
+                redis.call('lpop', KEYS[2])
+
+                table.insert(moved, job)
+            end
+
+            if #ARGV > 1 then
+                for i = 2, #ARGV do
+                    if #moved >= limit then
+                        break
+                    end
+
+                    if redis.call('lrem', KEYS[1], 1, ARGV[i]) == 1 then
+                        move(ARGV[i])
+                    end
+                end
+            else
+                while #moved < limit do
+                    local job = redis.call('lpop', KEYS[1])
+
+                    if not job then
+                        break
+                    end
+
+                    move(job)
+                end
+            end
+
+            return moved
+LUA;
+    }
+
+    /**
+     * Get the Lua script for moving delayed jobs from one queue to another, keeping the time they become available.
+     *
+     * Without payloads, the jobs that become available soonest are moved. Given payloads, each one
+     * that is still delayed on the queue is moved instead, in the given order.
+     *
+     * KEYS[1] - The delayed queue to move the jobs from, for example: queues:foo:delayed
+     * KEYS[2] - The delayed queue to move the jobs to, for example: queues:bar:delayed
+     * ARGV[1] - The maximum number of jobs to move
+     * ARGV[2...] - The raw payloads of the jobs to move (optional)
+     *
+     * @return string
+     */
+    public static function moveDelayed()
+    {
+        return <<<'LUA'
+            local limit = tonumber(ARGV[1])
+            local moved = {}
+
+            local function move(job, score)
+                redis.call('zadd', KEYS[2], score, job)
+                redis.call('zrem', KEYS[1], job)
+
+                table.insert(moved, job)
+            end
+
+            if #ARGV > 1 then
+                for i = 2, #ARGV do
+                    if #moved >= limit then
+                        break
+                    end
+
+                    local score = redis.call('zscore', KEYS[1], ARGV[i])
+
+                    if score then
+                        move(ARGV[i], score)
+                    end
+                end
+            elseif limit > 0 then
+                local jobs = redis.call('zrange', KEYS[1], 0, limit - 1, 'WITHSCORES')
+
+                for i = 1, #jobs, 2 do
+                    move(jobs[i], jobs[i + 1])
+                end
+            end
+
+            return moved
+LUA;
+    }
+
+    /**
+     * Get the Lua script for changing the time a delayed job becomes available, if it is still delayed.
+     *
+     * KEYS[1] - The delayed queue the job is waiting on, for example: queues:foo:delayed
+     * ARGV[1] - The UNIX timestamp the job becomes available at
+     * ARGV[2] - The raw payload of the job
+     *
+     * @return string
+     */
+    public static function reschedule()
+    {
+        return <<<'LUA'
+            if not redis.call('zscore', KEYS[1], ARGV[2]) then
+                return 0
+            end
+
+            redis.call('zadd', KEYS[1], 'XX', ARGV[1], ARGV[2])
+
+            return 1
+LUA;
+    }
+
+    /**
+     * Get the Lua script for pointing the records of moved jobs at their new queue, skipping records that expired.
+     *
+     * KEYS[1...] - The job record hashes
+     * ARGV[1] - The name of the connection the jobs were moved to
+     * ARGV[2] - The queue the jobs were moved to
+     * ARGV[3] - The current timestamp
+     *
+     * @return string
+     */
+    public static function updateMovedJobs()
+    {
+        return <<<'LUA'
+            for i = 1, #KEYS do
+                if redis.call('exists', KEYS[i]) == 1 then
+                    redis.call('hmset', KEYS[i], 'connection', ARGV[1], 'queue', ARGV[2], 'updated_at', ARGV[3])
+                end
+            end
+LUA;
+    }
+
+    /**
      * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
      *
      * KEYS[1] - The lock index sorted set, scored by expiry

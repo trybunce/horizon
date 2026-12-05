@@ -156,6 +156,211 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Change the time the given delayed job payload becomes available, if it is still delayed.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @param  int  $availableAt
+     * @return bool
+     */
+    public function reschedule($queue, $payload, $availableAt)
+    {
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::reschedule(), 1, $this->queueKey($queue).':delayed', (int) $availableAt, $payload
+        );
+    }
+
+    /**
+     * Move jobs that are ready to process from one queue onto the back of another, keeping their order.
+     *
+     * Given a number, up to that many jobs are moved from the front of the queue. Given raw payloads,
+     * one occurrence of each payload that is still on the queue is moved, in the given order. The
+     * target queue may be on another queue connection.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  int|array<int, string>  $jobs
+     * @param  \Laravel\Horizon\RedisQueue|null  $target
+     * @return array<int, string>  The raw payloads of the moved jobs
+     */
+    public function moveReady($from, $to, $jobs, ?RedisQueue $target = null)
+    {
+        [$limit, $payloads] = $this->moveSelection($jobs);
+
+        $target ??= $this;
+
+        if ($limit < 1 || $this->isSameQueue($from, $to, $target)) {
+            return [];
+        }
+
+        if (! $this->movesAtomicallyTo($target)) {
+            return $this->copyReady($from, $to, $payloads ?: $this->readyPayloads($from, 0, $limit - 1), $target);
+        }
+
+        $source = $this->queueKey($from);
+        $destination = $target->queueKey($to);
+
+        return $this->getConnection()->eval(
+            LuaScripts::moveReady(), 4, $source, $source.':notify', $destination, $destination.':notify', $limit, ...$payloads
+        ) ?: [];
+    }
+
+    /**
+     * Copy each of the given ready payloads onto the back of the target queue, then remove it from the source queue.
+     *
+     * The copy is pushed first, so a crash in between runs the job twice instead of losing it. When the
+     * job left the source queue meanwhile, for example because a worker reserved it, the copy is removed.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  array<int, string>  $payloads
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return array<int, string>
+     */
+    protected function copyReady($from, $to, array $payloads, RedisQueue $target)
+    {
+        $source = $this->queueKey($from);
+        $destination = $target->queueKey($to);
+
+        $moved = [];
+
+        foreach ($payloads as $payload) {
+            $target->getConnection()->rpush($destination, $payload);
+            $target->getConnection()->rpush($destination.':notify', 1);
+
+            if ($this->getConnection()->lrem($source, 1, $payload) > 0) {
+                $this->getConnection()->lpop($source.':notify');
+
+                $moved[] = $payload;
+            } elseif ($target->getConnection()->lrem($destination, -1, $payload) > 0) {
+                $target->getConnection()->lpop($destination.':notify');
+            }
+        }
+
+        return $moved;
+    }
+
+    /**
+     * Move delayed jobs from one queue to another, keeping the time they become available.
+     *
+     * Given a number, up to that many jobs are moved, soonest available first. Given raw payloads,
+     * each payload that is still delayed on the queue is moved, in the given order. The target
+     * queue may be on another queue connection.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  int|array<int, string>  $jobs
+     * @param  \Laravel\Horizon\RedisQueue|null  $target
+     * @return array<int, string>  The raw payloads of the moved jobs
+     */
+    public function moveDelayed($from, $to, $jobs, ?RedisQueue $target = null)
+    {
+        [$limit, $payloads] = $this->moveSelection($jobs);
+
+        $target ??= $this;
+
+        if ($limit < 1 || $this->isSameQueue($from, $to, $target)) {
+            return [];
+        }
+
+        if (! $this->movesAtomicallyTo($target)) {
+            return $this->copyDelayed($from, $to, $payloads, $limit, $target);
+        }
+
+        return $this->getConnection()->eval(
+            LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $target->queueKey($to).':delayed', $limit, ...$payloads
+        ) ?: [];
+    }
+
+    /**
+     * Copy delayed jobs onto the target queue with the same run time, then remove each from the source queue.
+     *
+     * Like ready jobs, a copy that is no longer needed because the job left the source queue meanwhile
+     * is removed. A job the target already holds stays where it is, since the two connections may
+     * share their keys, in which case removing it from the source would remove the only copy.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  array<int, string>  $payloads
+     * @param  int  $limit
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return array<int, string>
+     */
+    protected function copyDelayed($from, $to, array $payloads, $limit, RedisQueue $target)
+    {
+        $source = $this->queueKey($from).':delayed';
+        $destination = $target->queueKey($to).':delayed';
+
+        $scores = empty($payloads)
+            ? ($this->getConnection()->zrange($source, 0, $limit - 1, ['withscores' => true]) ?: [])
+            : array_combine($payloads, array_map(fn ($payload) => $this->getConnection()->zscore($source, $payload), $payloads));
+
+        $moved = [];
+
+        foreach ($scores as $payload => $score) {
+            if (! is_numeric($score)) {
+                continue;
+            }
+
+            $payload = (string) $payload;
+
+            if ($target->getConnection()->zadd($destination, $score, $payload) < 1) {
+                continue;
+            }
+
+            if ($this->getConnection()->zrem($source, $payload) > 0) {
+                $moved[] = $payload;
+            } else {
+                $target->getConnection()->zrem($destination, $payload);
+            }
+        }
+
+        return $moved;
+    }
+
+    /**
+     * Determine if the given queues are the same queue, which jobs must never be moved onto.
+     *
+     * Moving a delayed job onto its own queue would add it and then remove it again.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return bool
+     */
+    protected function isSameQueue($from, $to, RedisQueue $target)
+    {
+        return $target->getConnection() === $this->getConnection() && $this->queueKey($from) === $target->queueKey($to);
+    }
+
+    /**
+     * Determine if jobs can be moved onto the given queue connection by a single script.
+     *
+     * A script only reaches the keys of one server, and the keys of two queues may live on
+     * different nodes of a Redis Cluster.
+     *
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return bool
+     */
+    protected function movesAtomicallyTo(RedisQueue $target)
+    {
+        return $target->getConnection() === $this->getConnection() && ! $this->usesRedisCluster();
+    }
+
+    /**
+     * Get the maximum number of jobs to move and the exact payloads to move, if any.
+     *
+     * @param  int|array<int, string>  $jobs
+     * @return array{0: int, 1: array<int, string>}
+     */
+    protected function moveSelection($jobs)
+    {
+        return is_array($jobs)
+            ? [count($jobs), array_values($jobs)]
+            : [max(0, (int) $jobs), []];
+    }
+
+    /**
      * Get the Redis key of the list of the given queue's ready jobs, without the connection's prefix.
      *
      * @param  string|null  $queue

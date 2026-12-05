@@ -14,6 +14,7 @@ use Laravel\Horizon\Events\JobPending;
 use Laravel\Horizon\Events\JobReleased;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
+use Laravel\Horizon\Events\JobsMoved;
 use Laravel\Horizon\Exceptions\RetryWindowExpired;
 use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\JobPayload;
@@ -262,6 +263,31 @@ class LogJobLifecycle
                 ['reason' => 'reservation_expired', 'retry_after' => $retryAfter, 'attempt' => $payload->decoded['attempts'] ?? null]
             );
         }
+    }
+
+    /**
+     * Log jobs that were moved onto another queue, with who moved them.
+     *
+     * @param  \Laravel\Horizon\Events\JobsMoved  $event
+     * @return void
+     */
+    public function moved(JobsMoved $event)
+    {
+        $count = $event->payloads->count();
+
+        $this->logger->log('warning', "Moved {$count} ".($event->delayed ? 'delayed ' : '').Str::plural('job', $count)
+            ." from [{$event->connection}:{$event->from}] to [{$event->toConnection}:{$event->to}]", [
+                'event' => 'queue.jobs_moved',
+                'connection' => $event->connection,
+                'queue' => $event->from,
+                'to_connection' => $event->toConnection,
+                'to_queue' => $event->to,
+                'delayed' => $event->delayed,
+                'count' => $count,
+                'jobs' => $event->payloads->countBy(fn ($payload) => $payload->decoded['displayName'] ?? 'unknown')->all(),
+                'origin' => $event->origin,
+                'user' => $event->user,
+            ]);
     }
 
     /**

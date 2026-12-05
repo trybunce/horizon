@@ -508,21 +508,34 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     {
         $records = array_values(array_filter($jobs, fn ($job) => $job && is_string($job->id)));
 
-        if (empty($records)) {
-            return $jobs;
-        }
+        $arguments = $this->storedArguments(array_map(fn ($job) => $job->id, $records));
 
-        $arguments = array_values($this->pipeline(function ($pipe) use ($records) {
-            foreach ($records as $job) {
-                $pipe->hget($job->id, 'arguments');
-            }
-        }));
-
-        foreach ($records as $index => $job) {
-            $job->arguments = is_string($arguments[$index] ?? null) ? $arguments[$index] : null;
+        foreach ($records as $job) {
+            $job->arguments = $arguments[$job->id] ?? null;
         }
 
         return $jobs;
+    }
+
+    /**
+     * Get the JSON encoded arguments stored with the given jobs, keyed by job ID.
+     *
+     * @param  array<int, string>  $ids
+     * @return array<string, string|null>
+     */
+    public function storedArguments(array $ids)
+    {
+        if (empty($ids = array_values(array_unique($ids)))) {
+            return [];
+        }
+
+        $arguments = array_values($this->pipeline(function ($pipe) use ($ids) {
+            foreach ($ids as $id) {
+                $pipe->hget($id, 'arguments');
+            }
+        }));
+
+        return array_combine($ids, array_map(fn ($value) => is_string($value) ? $value : null, array_pad($arguments, count($ids), null)));
     }
 
     /**
@@ -763,6 +776,30 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Record the new time the given delayed job becomes available.
+     *
+     * @param  string  $id
+     * @param  int  $availableAt
+     * @return void
+     */
+    public function rescheduled($id, $availableAt)
+    {
+        $availableAt = CarbonImmutable::createFromTimestamp((int) $availableAt);
+
+        $this->pipeline(function ($pipe) use ($id, $availableAt) {
+            $pipe->zadd('delayed_jobs', $availableAt->getTimestamp(), $id);
+
+            $pipe->hmset($id, [
+                'delay' => max(1, $availableAt->getTimestamp() - CarbonImmutable::now()->getTimestamp()),
+                'available_at' => $availableAt->getTimestamp(),
+                'updated_at' => str_replace(',', '.', microtime(true)),
+            ]);
+
+            $pipe->expireat($id, $availableAt->addMinutes($this->delayedJobExpires)->getTimestamp());
+        });
+    }
+
+    /**
      * Record the failure of an attempt that will be retried.
      *
      * @param  string  $id
@@ -867,6 +904,42 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
                 );
             }
         });
+    }
+
+    /**
+     * Point the records of the given jobs at the queue they were moved to.
+     *
+     * Like a push, the move is noted for the checks that look for queues no supervisor works.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  \Illuminate\Support\Collection  $payloads
+     * @return void
+     */
+    public function moved($connection, $queue, Collection $payloads)
+    {
+        if (AlertManager::recordsPushedQueues() && $payloads->isNotEmpty()) {
+            $this->pipeline(function ($pipe) use ($connection, $queue, $payloads) {
+                foreach ($payloads->map(fn ($payload) => $payload->decoded['displayName'] ?? null)->unique() as $name) {
+                    $pipe->zadd('alerts:pushed', CarbonImmutable::now()->getTimestamp(), json_encode([$connection, $queue, $name]));
+                }
+            });
+        }
+
+        $ids = $payloads
+            ->map(fn ($payload) => $payload->decoded['uuid'] ?? $payload->decoded['id'] ?? null)
+            ->filter(fn ($id) => is_string($id) && $id !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        $this->connection()->eval(
+            LuaScripts::updateMovedJobs(), count($ids), ...array_merge($ids, [$connection, $queue, str_replace(',', '.', microtime(true))])
+        );
     }
 
     /**
