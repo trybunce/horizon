@@ -49,13 +49,13 @@ class PayloadSizesTest extends IntegrationTest
         $sizes = resolve(PayloadSizeRepository::class)->sizes();
 
         $this->assertSame([
-            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large, 'large' => 0, 'histogram' => [1, 1, 0, 0, 0]],
-            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic, 'large' => 0, 'histogram' => [1, 0, 0, 0, 0]],
+            ['name' => Jobs\JobWithArguments::class, 'count' => 2, 'bytes' => $large + $small, 'average' => (int) round(($large + $small) / 2), 'max' => $large, 'lifetime_max' => $large, 'large' => 0, 'histogram' => [1, 1, 0, 0, 0]],
+            ['name' => Jobs\BasicJob::class, 'count' => 1, 'bytes' => $basic, 'average' => $basic, 'max' => $basic, 'lifetime_max' => $basic, 'large' => 0, 'histogram' => [1, 0, 0, 0, 0]],
         ], $sizes['jobs']);
 
         $this->assertSame([
-            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large, 'large' => 0, 'histogram' => [1, 1, 0, 0, 0]],
-            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small, 'large' => 0, 'histogram' => [1, 0, 0, 0, 0]],
+            ['connection' => 'redis', 'queue' => 'default', 'count' => 2, 'bytes' => $basic + $large, 'average' => (int) round(($basic + $large) / 2), 'max' => $large, 'lifetime_max' => $large, 'large' => 0, 'histogram' => [1, 1, 0, 0, 0]],
+            ['connection' => 'redis', 'queue' => 'emails', 'count' => 1, 'bytes' => $small, 'average' => $small, 'max' => $small, 'lifetime_max' => $small, 'large' => 0, 'histogram' => [1, 0, 0, 0, 0]],
         ], $sizes['queues']);
     }
 
@@ -147,6 +147,22 @@ class PayloadSizesTest extends IntegrationTest
         Queue::push(new Jobs\JobWithArguments('a', 1, 'secret'));
 
         $this->assertSame([Jobs\JobWithArguments::class], array_column(resolve(PayloadSizeRepository::class)->sizes()['jobs'], 'name'));
+    }
+
+    public function test_the_largest_size_ever_recorded_outlives_the_trends_window()
+    {
+        config(['horizon.trends' => ['interval' => 15, 'retention' => 1]]);
+
+        Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'));
+        $largest = strlen(Redis::connection('default')->lrange('queues:default', 0, -1)[0]);
+
+        CarbonImmutable::setTestNow(CarbonImmutable::createFromTimestamp(static::NOW + 7200));
+        Queue::push(new Jobs\JobWithArguments('a', 1, 'secret'));
+        $recent = strlen(Redis::connection('default')->lrange('queues:default', 0, -1)[1]);
+
+        $job = resolve(PayloadSizeRepository::class)->sizes()['jobs'][0];
+
+        $this->assertSame([1, $recent, $largest], [$job['count'], $job['max'], $job['lifetime_max']]);
     }
 
     public function test_nothing_is_recorded_when_disabled()

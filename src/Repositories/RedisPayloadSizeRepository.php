@@ -53,7 +53,7 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
      */
     public function recordOn($pipe, $connection, $queue, $job, $bytes, $id = null)
     {
-        $keys = ['payloads:'.$this->bucket(), 'payloads:large'];
+        $keys = ['payloads:'.$this->bucket(), 'payloads:large', 'payloads:max'];
 
         $now = CarbonImmutable::now()->getTimestamp();
 
@@ -84,8 +84,9 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
      * Get the sizes of the payloads pushed over the trends window, per job class and per queue.
      *
      * Each row holds the number of payloads, their total, average and largest size in bytes,
-     * the number of large payloads and the number of payloads in each size class of the
-     * histogram, smallest first. Job classes and queues are listed with the largest first.
+     * the largest size ever recorded, the number of large payloads and the number of payloads
+     * in each size class of the histogram, smallest first. Job classes and queues are listed
+     * with the largest payload of the window first.
      *
      * @return array{jobs: array<int, array>, queues: array<int, array>}
      */
@@ -113,8 +114,10 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
 
         $rows = ['jobs' => [], 'queues' => []];
 
-        foreach ($subjects as $subject => $totals) {
-            $subject = json_decode($subject, true);
+        $lifetime = $this->connection()->hgetall('payloads:max') ?: [];
+
+        foreach ($subjects as $field => $totals) {
+            $subject = json_decode($field, true);
 
             if (! is_array($subject) || ($count = (int) ($totals['count'] ?? 0)) === 0) {
                 continue;
@@ -125,6 +128,7 @@ class RedisPayloadSizeRepository implements PayloadSizeRepository
                 'bytes' => (int) ($totals['bytes'] ?? 0),
                 'average' => (int) round(($totals['bytes'] ?? 0) / $count),
                 'max' => (int) ($totals['max'] ?? 0),
+                'lifetime_max' => max((int) ($lifetime[$field] ?? 0), (int) ($totals['max'] ?? 0)),
                 'large' => (int) ($totals['large'] ?? 0),
                 'histogram' => array_map(
                     fn ($index) => (int) ($totals['h'.$index] ?? 0), array_keys(array_values(PayloadSizes::CLASSES))
