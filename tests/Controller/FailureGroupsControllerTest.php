@@ -9,6 +9,7 @@ use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
 use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\Jobs\RetryFailureGroup;
 use Laravel\Horizon\Tests\ControllerTest;
 use Laravel\Horizon\Tests\Feature\Jobs\DeclinedChargeJob;
 use RuntimeException;
@@ -212,6 +213,54 @@ class FailureGroupsControllerTest extends ControllerTest
         $this->assertNull($second->json('next_cursor'));
     }
 
+    public function test_retrying_a_group_queues_a_job_that_retries_each_failed_job_once()
+    {
+        $first = $this->failJob(new DeclinedChargeJob(1));
+        $retried = $this->failJob(new DeclinedChargeJob(2));
+        $third = $this->failJob(new DeclinedChargeJob(3));
+        app(JobRepository::class)->storeRetryReference($retried, 'earlier-retry');
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/failure-groups/'.$fingerprint.'/retry')
+            ->assertStatus(202)
+            ->assertExactJson(['queued' => 3]);
+
+        $this->assertSame([RetryFailureGroup::class], array_column($this->queued(), 'displayName'));
+
+        $this->work();
+
+        $this->assertEqualsCanonicalizing([$first, $third], array_column($this->queued(), 'retry_of'));
+
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/'.$fingerprint.'/retry')->assertStatus(202);
+        $this->work();
+
+        $this->assertCount(2, $this->queued());
+    }
+
+    public function test_retrying_a_group_can_be_limited_to_the_jobs_that_failed_since_a_time()
+    {
+        $this->failJob(new DeclinedChargeJob(1));
+        $this->travel(1)->minute();
+        $recent = $this->failJob(new DeclinedChargeJob(2));
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/failure-groups/'.$fingerprint.'/retry', ['since' => static::NOW + 30])
+            ->assertStatus(202)
+            ->assertExactJson(['queued' => 1]);
+
+        $this->work();
+
+        $this->assertSame([$recent], array_column($this->queued(), 'retry_of'));
+
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/'.$fingerprint.'/retry', ['since' => 'today'])->assertStatus(422);
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/'.sha1('missing').'/retry')->assertNotFound();
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/missing/retry')->assertStatus(422);
+    }
+
     public function test_an_unknown_group_is_not_found_and_an_invalid_fingerprint_is_refused()
     {
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.sha1('missing'))->assertNotFound();
@@ -228,6 +277,31 @@ class FailureGroupsControllerTest extends ControllerTest
         config(['horizon.failure_groups.enabled' => false]);
 
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups')->assertNotFound();
+    }
+
+    /**
+     * Push the given job onto the default queue and run it until it fails.
+     *
+     * @param  mixed  $job
+     * @return string
+     */
+    protected function failJob($job)
+    {
+        $id = Queue::push($job);
+
+        $this->work();
+
+        return $id;
+    }
+
+    /**
+     * Get the decoded payloads of the jobs waiting on the default queue.
+     *
+     * @return array<int, array>
+     */
+    protected function queued()
+    {
+        return array_map(fn ($payload) => json_decode($payload, true), Redis::connection()->lrange('queues:default', 0, -1));
     }
 
     /**

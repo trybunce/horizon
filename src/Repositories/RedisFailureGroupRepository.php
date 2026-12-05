@@ -203,16 +203,16 @@ class RedisFailureGroupRepository implements FailureGroupRepository
      * @param  string  $fingerprint
      * @param  int  $offset
      * @param  int  $limit
-     * @param  int|null  $since
-     * @param  int|null  $until
+     * @param  int|float|null  $since
+     * @param  int|float|null  $until
      * @return array<int, string>
      */
     public function jobIds($fingerprint, $offset = 0, $limit = 50, $since = null, $until = null)
     {
         return $this->connection()->zrevrangebyscore(
             $this->key($fingerprint).':jobs',
-            is_null($until) ? '+inf' : (int) $until,
-            is_null($since) ? '-inf' : (int) $since,
+            is_null($until) ? '+inf' : (float) $until,
+            is_null($since) ? '-inf' : (float) $since,
             ['limit' => ['offset' => max(0, (int) $offset), 'count' => max(1, (int) $limit)]]
         ) ?: [];
     }
@@ -221,16 +221,16 @@ class RedisFailureGroupRepository implements FailureGroupRepository
      * Count the jobs of the given group that failed between the given times.
      *
      * @param  string  $fingerprint
-     * @param  int|null  $since
-     * @param  int|null  $until
+     * @param  int|float|null  $since
+     * @param  int|float|null  $until
      * @return int
      */
     public function countJobs($fingerprint, $since = null, $until = null)
     {
         return (int) $this->connection()->zcount(
             $this->key($fingerprint).':jobs',
-            is_null($since) ? '-inf' : (int) $since,
-            is_null($until) ? '+inf' : (int) $until
+            is_null($since) ? '-inf' : (float) $since,
+            is_null($until) ? '+inf' : (float) $until
         );
     }
 

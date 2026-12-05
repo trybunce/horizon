@@ -2,12 +2,14 @@
 
 namespace Laravel\Horizon\Http\Controllers;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
+use Laravel\Horizon\Jobs\RetryFailureGroup;
 
 class FailureGroupsController extends Controller
 {
@@ -126,6 +128,28 @@ class FailureGroupsController extends Controller
             'next_cursor' => count($ids) > static::PER_PAGE ? $offset + static::PER_PAGE : null,
             'sparkline' => ['labels' => $sparkline['labels'], 'counts' => $sparkline['counts'][$fingerprint]],
         ];
+    }
+
+    /**
+     * Queue a job retrying the failed jobs of the given group, or those that failed since the given UNIX time.
+     *
+     * The jobs that fail after this request are left out.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  string  $fingerprint
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function retry(Request $request, $fingerprint)
+    {
+        $this->findGroup($fingerprint);
+
+        $since = $request->validate(['since' => ['nullable', 'integer', 'min:0']])['since'] ?? null;
+
+        $until = (float) CarbonImmutable::now()->format('U.u');
+
+        dispatch(new RetryFailureGroup($fingerprint, $since, $until));
+
+        return response()->json(['queued' => $this->groups->countJobs($fingerprint, $since, $until)], 202);
     }
 
     /**

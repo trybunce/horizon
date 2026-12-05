@@ -41,8 +41,8 @@ interface FailureGroupRepository
      * @param  string  $fingerprint
      * @param  int  $offset
      * @param  int  $limit
-     * @param  int|null  $since
-     * @param  int|null  $until
+     * @param  int|float|null  $since
+     * @param  int|float|null  $until
      * @return array<int, string>
      */
     public function jobIds($fingerprint, $offset = 0, $limit = 50, $since = null, $until = null);
@@ -51,8 +51,8 @@ interface FailureGroupRepository
      * Count the jobs of the given group that failed between the given times.
      *
      * @param  string  $fingerprint
-     * @param  int|null  $since
-     * @param  int|null  $until
+     * @param  int|float|null  $since
+     * @param  int|float|null  $until
      * @return int
      */
     public function countJobs($fingerprint, $since = null, $until = null);
