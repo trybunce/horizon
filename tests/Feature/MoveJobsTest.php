@@ -225,6 +225,22 @@ class MoveJobsTest extends IntegrationTest
         $this->assertEquals($scores, Redis::connection('secondary')->zrange('queues:low:delayed', 0, -1, ['withscores' => true]));
     }
 
+    public function test_delayed_jobs_stay_put_when_the_target_connection_shares_their_keys()
+    {
+        if (! config('queue.connections.mirror')) {
+            $this->markTestSkipped('The mirror connection is a standalone Redis connection.');
+        }
+
+        $ready = Queue::push(new Jobs\BasicJob);
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+
+        $this->assertSame([], Queue::connection('redis')->moveDelayed('default', 'default', 10, Queue::connection('mirror')));
+        Queue::connection('redis')->moveReady('default', 'default', 10, Queue::connection('mirror'));
+
+        $this->assertSame([$delayed], $this->ids(array_keys($this->delayed('default'))));
+        $this->assertSame([$ready], $this->ids($this->ready('default')));
+    }
+
     public function test_delayed_payloads_that_are_no_longer_delayed_are_not_copied()
     {
         $commands = $this->commandsRun(function () {
@@ -324,6 +340,13 @@ class MoveJobsTest extends IntegrationTest
 
         $app['config']->set('queue.connections.secondary', [
             'driver' => 'redis', 'connection' => 'secondary', 'queue' => 'default',
+        ]);
+
+        // And a second connection whose keys are the very keys of the default connection...
+        $app['config']->set('database.redis.mirror', $app['config']->get('database.redis.default'));
+
+        $app['config']->set('queue.connections.mirror', [
+            'driver' => 'redis', 'connection' => 'mirror', 'queue' => 'default',
         ]);
     }
 

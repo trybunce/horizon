@@ -275,7 +275,9 @@ class RedisQueue extends BaseQueue
     /**
      * Copy delayed jobs onto the target queue with the same run time, then remove each from the source queue.
      *
-     * Like ready jobs, a copy that is no longer needed because the job left the source queue meanwhile is removed.
+     * Like ready jobs, a copy that is no longer needed because the job left the source queue meanwhile
+     * is removed. A job the target already holds stays where it is, since the two connections may
+     * share their keys, in which case removing it from the source would remove the only copy.
      *
      * @param  string|null  $from
      * @param  string|null  $to
@@ -302,7 +304,9 @@ class RedisQueue extends BaseQueue
 
             $payload = (string) $payload;
 
-            $target->getConnection()->zadd($destination, $score, $payload);
+            if ($target->getConnection()->zadd($destination, $score, $payload) < 1) {
+                continue;
+            }
 
             if ($this->getConnection()->zrem($source, $payload) > 0) {
                 $moved[] = $payload;
