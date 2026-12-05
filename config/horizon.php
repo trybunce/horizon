@@ -444,6 +444,7 @@ return [
                 'queues' => [],
                 'jobs' => [],
             ],
+            'failure_group_new' => ['enabled' => true, 'window' => 600, 'ignore' => []],
             'misconfiguration' => ['enabled' => true, 'cooldown' => 86400],
             'unserved_queue' => ['enabled' => true, 'for' => 300, 'ignore' => []],
             'supervisor_out_of_memory' => ['enabled' => true],

@@ -66,6 +66,14 @@ interface FailureGroupRepository
     public function failures(array $ids);
 
     /**
+     * Get the open groups that started, or came back after they were resolved, at or after the given UNIX time.
+     *
+     * @param  int  $timestamp
+     * @return array<int, object>
+     */
+    public function openedSince($timestamp);
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint

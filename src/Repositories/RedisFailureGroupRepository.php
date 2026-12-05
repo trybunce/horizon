@@ -265,6 +265,21 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Get the open groups that started, or came back after they were resolved, at or after the given UNIX time.
+     *
+     * @param  int  $timestamp
+     * @return array<int, object>
+     */
+    public function openedSince($timestamp)
+    {
+        $fingerprints = $this->connection()->zrevrangebyscore('failure_groups', '+inf', (int) $timestamp) ?: [];
+
+        return array_values(array_filter($this->findMany($fingerprints), fn ($group) => $group && $group->state === 'open' && (
+            $group->first_seen >= $timestamp || ($group->regressed && $group->regressed_at >= $timestamp)
+        )));
+    }
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint
