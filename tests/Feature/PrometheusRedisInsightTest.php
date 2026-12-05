@@ -2,6 +2,8 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\ExportsMeasurements;
 use Laravel\Horizon\Contracts\RedisInsightRepository;
 use Laravel\Horizon\Tests\IntegrationTest;
@@ -44,6 +46,27 @@ PROMETHEUS, $this->export());
         config(['horizon.redis_insight.enabled' => false]);
 
         $this->assertStringNotContainsString('horizon_redis_', $this->export());
+    }
+
+    public function test_the_largest_payload_of_each_job_class_is_exported()
+    {
+        Queue::push(new Jobs\BasicJob);
+        Queue::push(new Jobs\JobWithArguments(str_repeat('a', 3000), 1, 'secret'));
+        Queue::push(new Jobs\JobWithArguments('a', 1, 'secret'));
+
+        [$basic, $largest] = array_map('strlen', Redis::connection('default')->lrange('queues:default', 0, 1));
+
+        $this->assertStringContainsString(<<<PROMETHEUS
+# HELP horizon_job_payload_bytes_max Largest payload pushed for the job class over the trends window.
+# TYPE horizon_job_payload_bytes_max gauge
+horizon_job_payload_bytes_max{job_class="Laravel\\\\Horizon\\\\Tests\\\\Feature\\\\Jobs\\\\BasicJob"} {$basic}
+horizon_job_payload_bytes_max{job_class="Laravel\\\\Horizon\\\\Tests\\\\Feature\\\\Jobs\\\\JobWithArguments"} {$largest}
+# HELP horizon_scrape_duration_seconds
+PROMETHEUS, $this->export());
+
+        config(['horizon.payloads.enabled' => false]);
+
+        $this->assertStringNotContainsString('horizon_job_payload_bytes_max', $this->export());
     }
 
     /**
