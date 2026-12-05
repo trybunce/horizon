@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Tests\Feature;
 
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use InvalidArgumentException;
 use Laravel\Horizon\JobMover;
 use Laravel\Horizon\Tests\IntegrationTest;
 
@@ -51,6 +52,58 @@ class JobMoverTest extends IntegrationTest
 
         $this->assertSame(5, $this->mover()->move('redis', 'default', 'redis', 'low', ['limit' => 10])['moved']);
         $this->assertSame($ids, $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+    }
+
+    public function test_jobs_can_not_be_moved_onto_the_queue_they_wait_on()
+    {
+        config(['queue.connections.redis-long' => array_merge(config('queue.connections.redis'), ['retry_after' => 600])]);
+
+        Queue::push(new Jobs\BasicJob);
+
+        $this->assertRefused('The jobs can not be moved onto the queue they wait on.', 'redis', 'default', 'redis', 'default');
+        $this->assertRefused('The jobs can not be moved onto the queue they wait on.', 'redis', 'default', 'redis-long', 'default');
+        $this->assertSame(1, Redis::connection()->llen('queues:default'));
+    }
+
+    public function test_both_connections_must_be_redis_queue_connections()
+    {
+        $this->assertRefused('The [sync] connection is not a configured Redis queue connection.', 'sync', 'default', 'redis', 'low');
+        $this->assertRefused('The [missing] connection is not a configured Redis queue connection.', 'redis', 'default', 'missing', 'low');
+    }
+
+    public function test_queues_must_be_plain_queue_names()
+    {
+        foreach (['', 'high,low', 'with space', 'default:delayed', 'default:reserved', 'default:notify', str_repeat('a', 256)] as $queue) {
+            $this->assertRefused("The queue [{$queue}] is not a plain queue name.", 'redis', 'default', 'redis', $queue);
+            $this->assertRefused("The queue [{$queue}] is not a plain queue name.", 'redis', $queue, 'redis', 'default');
+        }
+    }
+
+    public function test_the_source_and_limit_must_be_valid()
+    {
+        $this->assertRefused('The source must be "ready", "delayed" or "both".', 'redis', 'default', 'redis', 'low', ['source' => 'reserved']);
+        $this->assertRefused('The limit must be between 1 and 10000.', 'redis', 'default', 'redis', 'low', ['limit' => 0]);
+        $this->assertRefused('The limit must be between 1 and 10000.', 'redis', 'default', 'redis', 'low', ['limit' => 10001]);
+    }
+
+    /**
+     * Assert the given move is refused with the given message.
+     *
+     * @param  string  $message
+     * @param  mixed  ...$move
+     * @return void
+     */
+    protected function assertRefused($message, ...$move)
+    {
+        try {
+            $this->mover()->move(...$move);
+        } catch (InvalidArgumentException $e) {
+            $this->assertSame($message, $e->getMessage());
+
+            return;
+        }
+
+        $this->fail('The move was not refused.');
     }
 
     /**
