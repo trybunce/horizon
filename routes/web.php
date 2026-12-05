@@ -98,6 +98,9 @@ Route::prefix('api')->group(function () {
     // Queue Routes...
     Route::delete('/queues/{connection}/{queue}', 'QueuesController@destroy')->name('horizon.queues.destroy');
 
+    // Move Routes...
+    Route::post('/queues/{connection}/{queue}/move', 'MoveJobsController@store')->name('horizon.queues-move.store');
+
     // Lock Routes...
     Route::get('/locks/unique', 'LocksController@index')->name('horizon.locks.index');
     Route::delete('/locks/unique', 'LocksController@destroy')->name('horizon.locks.destroy');

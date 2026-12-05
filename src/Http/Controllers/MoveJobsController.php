@@ -1,0 +1,69 @@
+<?php
+
+namespace Laravel\Horizon\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use InvalidArgumentException;
+use Laravel\Horizon\JobMover;
+
+class MoveJobsController extends Controller
+{
+    /**
+     * The job mover instance.
+     *
+     * @var \Laravel\Horizon\JobMover
+     */
+    public $mover;
+
+    /**
+     * Create a new controller instance.
+     *
+     * @param  \Laravel\Horizon\JobMover  $mover
+     * @return void
+     */
+    public function __construct(JobMover $mover)
+    {
+        parent::__construct();
+
+        $this->mover = $mover;
+    }
+
+    /**
+     * Move the jobs waiting on the given queue onto another queue.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  string  $connection
+     * @param  string  $queue
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function store(Request $request, $connection, $queue)
+    {
+        $data = $request->validate([
+            'to_queue' => ['required', 'string', 'max:255'],
+            'to_connection' => ['nullable', 'string', 'max:255'],
+            'source' => ['nullable', 'string', Rule::in(['ready', 'delayed', 'both'])],
+            'ids' => ['nullable', 'array', 'max:'.JobMover::MAX_LIMIT],
+            'ids.*' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:'.JobMover::MAX_LIMIT],
+            'dry_run' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $result = $this->mover->move($connection, $queue, $data['to_connection'] ?? $connection, $data['to_queue'], [
+                'source' => $data['source'] ?? 'ready',
+                'limit' => $data['limit'] ?? null,
+                'ids' => $data['ids'] ?? null,
+                'name' => $data['name'] ?? null,
+                'dry_run' => (bool) ($data['dry_run'] ?? false),
+                'origin' => 'dashboard',
+                'user' => $request->user()?->getAuthIdentifier(),
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($result);
+    }
+}
