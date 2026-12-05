@@ -368,14 +368,16 @@ LUA;
     /**
      * Get the Lua script for moving jobs from the front of one queue onto the back of another, keeping their order.
      *
-     * A notification is pushed for each moved job the way pushing a job does, and one is removed
-     * from the queue the job leaves the way popping it would.
+     * Given payloads, one occurrence of each payload that is still on the queue is moved instead, in
+     * the given order. A notification is pushed for each moved job the way pushing a job does, and
+     * one is removed from the queue the job leaves the way popping it would.
      *
      * KEYS[1] - The queue to move the jobs from, for example: queues:foo
      * KEYS[2] - The notification list of the queue to move the jobs from, for example: queues:foo:notify
      * KEYS[3] - The queue to move the jobs to, for example: queues:bar
      * KEYS[4] - The notification list of the queue to move the jobs to, for example: queues:bar:notify
      * ARGV[1] - The maximum number of jobs to move
+     * ARGV[2...] - The raw payloads of the jobs to move (optional)
      *
      * @return string
      */
@@ -385,18 +387,34 @@ LUA;
             local limit = tonumber(ARGV[1])
             local moved = {}
 
-            while #moved < limit do
-                local job = redis.call('lpop', KEYS[1])
-
-                if not job then
-                    break
-                end
-
+            local function move(job)
                 redis.call('rpush', KEYS[3], job)
                 redis.call('rpush', KEYS[4], 1)
                 redis.call('lpop', KEYS[2])
 
                 table.insert(moved, job)
+            end
+
+            if #ARGV > 1 then
+                for i = 2, #ARGV do
+                    if #moved >= limit then
+                        break
+                    end
+
+                    if redis.call('lrem', KEYS[1], 1, ARGV[i]) == 1 then
+                        move(ARGV[i])
+                    end
+                end
+            else
+                while #moved < limit do
+                    local job = redis.call('lpop', KEYS[1])
+
+                    if not job then
+                        break
+                    end
+
+                    move(job)
+                end
             end
 
             return moved

@@ -44,6 +44,36 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame(1, Redis::connection()->llen('queues:low'));
     }
 
+    public function test_only_the_given_ready_payloads_are_moved_in_the_given_order()
+    {
+        $first = Queue::push(new Jobs\BasicJob);
+        $second = Queue::push(new Jobs\BasicJob);
+        $third = Queue::push(new Jobs\BasicJob);
+
+        [$one, $two, $three] = $this->ready('default');
+
+        $moved = Queue::connection('redis')->moveReady('default', 'low', [$one, $three, 'missing']);
+
+        $this->assertSame([$first, $third], $this->ids($moved));
+        $this->assertSame([$second], $this->ids($this->ready('default')));
+        $this->assertSame([$first, $third], $this->ids($this->ready('low')));
+        $this->assertSame(1, Redis::connection()->llen('queues:default:notify'));
+        $this->assertSame(2, Redis::connection()->llen('queues:low:notify'));
+    }
+
+    public function test_moving_a_ready_payload_removes_exactly_one_occurrence()
+    {
+        Queue::push(new Jobs\BasicJob);
+
+        [$payload] = $this->ready('default');
+
+        Redis::connection()->rpush('queues:default', $payload);
+
+        $this->assertSame([$payload], Queue::connection('redis')->moveReady('default', 'low', [$payload]));
+        $this->assertSame([$payload], $this->ready('default'));
+        $this->assertSame([$payload], $this->ready('low'));
+    }
+
     /**
      * Get the raw payloads waiting on the given queue.
      *

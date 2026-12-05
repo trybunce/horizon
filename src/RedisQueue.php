@@ -156,16 +156,21 @@ class RedisQueue extends BaseQueue
     }
 
     /**
-     * Move up to the given number of jobs from the front of a queue onto the back of another, keeping their order.
+     * Move jobs that are ready to process from one queue onto the back of another, keeping their order.
+     *
+     * Given a number, up to that many jobs are moved from the front of the queue. Given raw payloads,
+     * one occurrence of each payload that is still on the queue is moved, in the given order.
      *
      * @param  string|null  $from
      * @param  string|null  $to
-     * @param  int  $limit
+     * @param  int|array<int, string>  $jobs
      * @return array<int, string>  The raw payloads of the moved jobs
      */
-    public function moveReady($from, $to, $limit)
+    public function moveReady($from, $to, $jobs)
     {
-        if (($limit = (int) $limit) < 1) {
+        [$limit, $payloads] = $this->moveSelection($jobs);
+
+        if ($limit < 1) {
             return [];
         }
 
@@ -173,8 +178,21 @@ class RedisQueue extends BaseQueue
         $destination = $this->queueKey($to);
 
         return $this->getConnection()->eval(
-            LuaScripts::moveReady(), 4, $source, $source.':notify', $destination, $destination.':notify', $limit
+            LuaScripts::moveReady(), 4, $source, $source.':notify', $destination, $destination.':notify', $limit, ...$payloads
         ) ?: [];
+    }
+
+    /**
+     * Get the maximum number of jobs to move and the exact payloads to move, if any.
+     *
+     * @param  int|array<int, string>  $jobs
+     * @return array{0: int, 1: array<int, string>}
+     */
+    protected function moveSelection($jobs)
+    {
+        return is_array($jobs)
+            ? [count($jobs), array_values($jobs)]
+            : [max(0, (int) $jobs), []];
     }
 
     /**
