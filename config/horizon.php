@@ -180,6 +180,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Failure Groups
+    |--------------------------------------------------------------------------
+    |
+    | Horizon groups failed jobs that fail the same way: the same job and
+    | exception class, the same message once IDs, numbers, emails, paths
+    | and the like are replaced, thrown from the same line of your code.
+    | Add patterns to replace more of the message; they run in order
+    | after the built-in ones, e.g. '/order #\w+/i' => 'order #{id}'.
+    |
+    */
+
+    'failure_groups' => [
+        'normalizers' => [
+            // '/order #\w+/i' => 'order #{id}',
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Stopped Job Expiration
     |--------------------------------------------------------------------------
     |

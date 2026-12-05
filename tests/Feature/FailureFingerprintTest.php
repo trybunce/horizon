@@ -82,6 +82,17 @@ class FailureFingerprintTest extends IntegrationTest
         ];
     }
 
+    public function test_configured_normalizers_run_after_the_built_in_ones_and_invalid_ones_are_skipped()
+    {
+        config(['horizon.failure_groups.normalizers' => [
+            '/order #\w+/i' => 'order #{id}',
+            '/[unclosed/' => '{broken}',
+            '/\{n\} items/' => '{count}',
+        ]]);
+
+        $this->assertSame('order #{id} has {count}', FailureFingerprint::normalize('Order #AB12x has 3 items'));
+    }
+
     public function test_the_fingerprint_of_an_exception_uses_its_class_message_and_first_frame_outside_vendor()
     {
         $exception = $this->exceptionThrownAt([

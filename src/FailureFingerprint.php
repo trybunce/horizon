@@ -116,6 +116,8 @@ class FailureFingerprint
     /**
      * Replace the variable parts of the given message, such as IDs, so similar failures match.
      *
+     * The configured normalizers run after the built-in ones. An invalid pattern is skipped.
+     *
      * @param  string  $message
      * @return string
      */
@@ -123,8 +125,10 @@ class FailureFingerprint
     {
         $message = mb_substr((string) $message, 0, static::MESSAGE_LENGTH);
 
-        foreach (static::$normalizers as $pattern => $replacement) {
-            $message = preg_replace($pattern, $replacement, $message) ?? $message;
+        $normalizers = array_merge(static::$normalizers, (array) config('horizon.failure_groups.normalizers', []));
+
+        foreach ($normalizers as $pattern => $replacement) {
+            $message = @preg_replace((string) $pattern, (string) $replacement, $message) ?? $message;
         }
 
         return trim($message);
