@@ -32,6 +32,16 @@
         },
 
 
+        computed: {
+            /**
+             * The URL of the CSV export of the group's failed jobs.
+             */
+            exportUrl() {
+                return Horizon.basePath + '/api/jobs/failed/export?format=csv&limit=50000&group=' + this.$route.params.fingerprint;
+            },
+        },
+
+
         /**
          * Prepare the component.
          */
@@ -124,6 +134,8 @@
                 <h2 class="h6 m-0 text-break" v-if="group" :title="group.job">{{ jobBaseName(group.job) }}: {{ jobBaseName(group.exception) }}</h2>
 
                 <div class="d-flex align-items-center text-nowrap" v-if="ready && group">
+                    <a class="btn btn-outline-secondary btn-sm me-2" :href="exportUrl" download title="Download the failed jobs of the group with their masked arguments, without payloads">Export CSV</a>
+
                     <button class="btn btn-secondary btn-sm me-2" :disabled="isBusy(group)" @click="retryGroup(group)">Retry Group</button>
 
                     <button v-if="group.state === 'open'" class="btn btn-secondary btn-sm me-2" :disabled="isBusy(group)" @click="resolveGroup(group, data => group = data.group)">Resolve</button>
