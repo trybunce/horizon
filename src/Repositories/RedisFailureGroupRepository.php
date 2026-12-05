@@ -198,6 +198,26 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Get the IDs of the jobs of the given group that failed between the given times, newest first.
+     *
+     * @param  string  $fingerprint
+     * @param  int  $offset
+     * @param  int  $limit
+     * @param  int|null  $since
+     * @param  int|null  $until
+     * @return array<int, string>
+     */
+    public function jobIds($fingerprint, $offset = 0, $limit = 50, $since = null, $until = null)
+    {
+        return $this->connection()->zrevrangebyscore(
+            $this->key($fingerprint).':jobs',
+            is_null($until) ? '+inf' : (int) $until,
+            is_null($since) ? '-inf' : (int) $since,
+            ['limit' => ['offset' => max(0, (int) $offset), 'count' => max(1, (int) $limit)]]
+        ) ?: [];
+    }
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint

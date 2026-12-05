@@ -135,6 +135,17 @@ class FailureFingerprint
     }
 
     /**
+     * Determine if the given value has the format of a fingerprint, 40 lowercase hexadecimal characters.
+     *
+     * @param  mixed  $fingerprint
+     * @return bool
+     */
+    public static function isValid($fingerprint)
+    {
+        return is_string($fingerprint) && preg_match('/^[0-9a-f]{40}$/', $fingerprint) === 1;
+    }
+
+    /**
      * Get the first frame of the given exception outside of vendor/, relative to the application.
      *
      * @param  \Throwable  $exception

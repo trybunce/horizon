@@ -36,6 +36,18 @@ interface FailureGroupRepository
     public function paginate($afterIndex = null, $limit = 50, $sort = 'last_seen', array $filters = []);
 
     /**
+     * Get the IDs of the jobs of the given group that failed between the given times, newest first.
+     *
+     * @param  string  $fingerprint
+     * @param  int  $offset
+     * @param  int  $limit
+     * @param  int|null  $since
+     * @param  int|null  $until
+     * @return array<int, string>
+     */
+    public function jobIds($fingerprint, $offset = 0, $limit = 50, $since = null, $until = null);
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint

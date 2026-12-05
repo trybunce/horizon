@@ -89,6 +89,7 @@ Route::prefix('api')->group(function () {
 
     // Failure Group Routes...
     Route::get('/failure-groups', 'FailureGroupsController@index')->name('horizon.failure-groups.index');
+    Route::get('/failure-groups/{fingerprint}', 'FailureGroupsController@show')->name('horizon.failure-groups.show');
 
     Route::post('/jobs/retry', 'RetryController@storeMany')->name('horizon.retry-jobs.store-many');
     Route::post('/jobs/retry/{id}', 'RetryController@store')->name('horizon.retry-jobs.show');

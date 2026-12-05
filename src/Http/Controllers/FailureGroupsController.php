@@ -4,10 +4,15 @@ namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
+use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\FailureFingerprint;
 
 class FailureGroupsController extends Controller
 {
+    use DecodesFailedJobs;
+
     /**
      * The number of groups per page.
      *
@@ -79,5 +84,47 @@ class FailureGroupsController extends Controller
             'sparkline_labels' => $sparklines['labels'],
             'next_cursor' => $groups->count() > static::PER_PAGE ? $page->last()->index : null,
         ];
+    }
+
+    /**
+     * Get the given failure group with its latest failed job, decoded as on the failed job screen.
+     *
+     * @param  \Laravel\Horizon\Contracts\JobRepository  $jobs
+     * @param  string  $fingerprint
+     * @return array
+     */
+    public function show(JobRepository $jobs, $fingerprint)
+    {
+        $group = $this->findGroup($fingerprint);
+
+        // The latest jobs may have been forgotten or retried since they failed...
+        $sample = $jobs->getJobs($this->groups->jobIds($fingerprint, 0, 10))
+            ->first(fn ($job) => $job->status === 'failed');
+
+        return [
+            'group' => $group,
+            'sample' => $sample ? $this->decode($sample) : null,
+        ];
+    }
+
+    /**
+     * Find the group with the given fingerprint, or fail with a validation error or a 404.
+     *
+     * @param  string  $fingerprint
+     * @return object
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    protected function findGroup($fingerprint)
+    {
+        if (! FailureFingerprint::isValid($fingerprint)) {
+            throw ValidationException::withMessages([
+                'fingerprint' => 'The fingerprint must be 40 lowercase hexadecimal characters.',
+            ]);
+        }
+
+        abort_if(is_null($group = $this->groups->find($fingerprint)), 404, 'The failure group could not be found.');
+
+        return $group;
     }
 }

@@ -3,9 +3,14 @@
 namespace Laravel\Horizon\Tests\Controller;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
+use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
+use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Tests\ControllerTest;
+use Laravel\Horizon\Tests\Feature\Jobs\DeclinedChargeJob;
 use RuntimeException;
 
 class FailureGroupsControllerTest extends ControllerTest
@@ -123,6 +128,67 @@ class FailureGroupsControllerTest extends ControllerTest
 
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?state=closed')->assertStatus(422);
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?since=yesterday')->assertStatus(422);
+    }
+
+    public function test_a_group_is_shown_with_its_latest_failed_job_decoded_like_the_failed_job_screen()
+    {
+        Queue::push(new DeclinedChargeJob(1));
+        $this->work();
+        $this->travel(1)->minute();
+        $latest = Queue::push(new DeclinedChargeJob(2));
+        $this->work();
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.$fingerprint)->assertOk();
+
+        $response->assertJsonPath('group.fingerprint', $fingerprint)
+            ->assertJsonPath('group.count', 2)
+            ->assertJsonPath('group.message', 'Card for invoice 2 was declined')
+            ->assertJsonPath('sample.id', $latest)
+            ->assertJsonPath('sample.status', 'failed')
+            ->assertJsonPath('sample.arguments', ['invoice' => 2, 'apiToken' => '[hidden]'])
+            ->assertJsonPath('sample.payload.displayName', DeclinedChargeJob::class)
+            ->assertJsonPath('sample.retried_by', []);
+
+        $this->assertStringStartsWith('RuntimeException: Card for invoice 2 was declined', $response->json('sample.exception'));
+    }
+
+    public function test_the_sample_job_has_its_unique_lock_redacted_and_skips_jobs_that_are_gone()
+    {
+        $jobs = app(JobRepository::class);
+
+        $jobs->failed(new RuntimeException('Card declined'), 'redis', 'default', new JobPayload(json_encode([
+            'id' => 'job-1', 'uuid' => 'job-1', 'displayName' => 'App\Jobs\SendInvoice', 'attempts' => 1, 'data' => [],
+            'uniqueLock' => ['key' => 'invoice:ada@example.com', 'owner' => 'secret-owner'],
+        ])));
+
+        $fingerprint = $this->recordFailure('Card declined', 'job-1');
+        $this->travel(1)->minute();
+        $this->recordFailure('Card declined', 'job-2');
+
+        $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.$fingerprint->hash)->assertOk();
+
+        $response->assertJsonPath('sample.id', 'job-1');
+        $this->assertArrayNotHasKey('uniqueLock', $response->json('sample.payload'));
+        $this->assertStringNotContainsString('secret-owner', $response->getContent());
+
+        $jobs->deleteFailed('job-1');
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.$fingerprint->hash)
+            ->assertOk()
+            ->assertJsonPath('sample', null);
+    }
+
+    public function test_an_unknown_group_is_not_found_and_an_invalid_fingerprint_is_refused()
+    {
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.sha1('missing'))->assertNotFound();
+
+        foreach (['abc', strtoupper(sha1('missing')), sha1('missing').'0'] as $fingerprint) {
+            $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.$fingerprint)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('fingerprint');
+        }
     }
 
     public function test_the_api_is_not_found_when_failure_groups_are_disabled()
