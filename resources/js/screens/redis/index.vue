@@ -21,6 +21,8 @@
             return {
                 ready: false,
                 redis: { enabled: true, interval: 300, sampled_at: null, connections: [], keyspace: null, queues: [], trends: null },
+                payloads: { enabled: true, sample_rate: 1, warn_bytes: 0, window: { retention_hours: 24 }, classes: [], jobs: [], queues: [], large: [] },
+                payloadsBy: 'jobs',
             };
         },
 
@@ -69,14 +71,29 @@
 
         methods: {
             /**
-             * Load the latest sample of the Redis servers.
+             * Load the latest sample of the Redis servers and the payload sizes.
              */
             refresh() {
-                return this.$http.get(Horizon.basePath + '/api/redis').then(response => {
-                    this.redis = response.data;
+                const get = path => this.$http.get(Horizon.basePath + '/api/' + path).then(response => response.data);
+
+                return Promise.all([get('redis'), get('payloads')]).then(([redis, payloads]) => {
+                    this.redis = redis;
+                    this.payloads = payloads;
 
                     this.ready = true;
                 });
+            },
+
+
+            /**
+             * The share of the payloads of a row in each size class, for the histogram bars.
+             */
+            histogram(row) {
+                return row.histogram.map((count, index) => ({
+                    label: this.payloads.classes[index],
+                    count,
+                    share: row.count > 0 ? count / row.count : 0,
+                }));
             },
 
 
@@ -289,6 +306,90 @@
                         <td class="text-end text-muted table-fit">{{ formatNumber(family.keys) }}</td>
                         <td class="text-end text-muted table-fit">{{ formatBytes(family.bytes) }}</td>
                         <td class="text-end text-muted table-fit">{{ family.bytes === null ? '-' : percent(family.bytes, sampledBytes) }}</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card overflow-hidden mt-4" v-if="ready && payloads.enabled">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <h2 class="h6 m-0">
+                    Payload Sizes
+                    <small class="text-muted">(last {{ payloads.window.retention_hours }} hours<span v-if="payloads.sample_rate < 1">, {{ Math.round(payloads.sample_rate * 100) }}% sampled</span>)</small>
+                </h2>
+
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" class="btn" :class="payloadsBy === 'jobs' ? 'btn-primary' : 'btn-outline-primary'" @click="payloadsBy = 'jobs'">Job</button>
+                    <button type="button" class="btn" :class="payloadsBy === 'queues' ? 'btn-primary' : 'btn-outline-primary'" @click="payloadsBy = 'queues'">Queue</button>
+                </div>
+            </div>
+
+            <div v-if="!payloads[payloadsBy].length" class="d-flex align-items-center justify-content-center card-bg-secondary p-5 bottom-radius">
+                <span>No payloads were pushed in this window.</span>
+            </div>
+
+            <div class="table-responsive" v-if="payloads[payloadsBy].length">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>{{ payloadsBy === 'jobs' ? 'Job' : 'Queue' }}</th>
+                        <th class="text-end table-fit">Pushed</th>
+                        <th class="text-end table-fit">Average</th>
+                        <th class="text-end table-fit">Max</th>
+                        <th class="text-end table-fit" title="The largest payload ever recorded">Largest Ever</th>
+                        <th class="text-end table-fit" :title="'Payloads over ' + formatBytes(payloads.warn_bytes)">Large</th>
+                        <th class="table-fit" :title="payloads.classes.join(', ')">Sizes</th>
+                    </tr>
+                    </thead>
+
+                    <tbody>
+                    <tr v-for="row in payloads[payloadsBy]" :key="payloadsBy === 'jobs' ? row.name : row.connection + ':' + row.queue">
+                        <td class="wrap-cell" v-if="payloadsBy === 'jobs'" :title="row.name">{{ jobBaseName(row.name) }}</td>
+                        <td class="wrap-cell" v-else>{{ row.queue }} <small class="text-muted">{{ row.connection }}</small></td>
+                        <td class="text-end text-muted table-fit">{{ formatNumber(row.count) }}</td>
+                        <td class="text-end text-muted table-fit">{{ formatBytes(row.average) }}</td>
+                        <td class="text-end table-fit">{{ formatBytes(row.max) }}</td>
+                        <td class="text-end text-muted table-fit">{{ formatBytes(row.lifetime_max) }}</td>
+                        <td class="text-end table-fit" :class="row.large ? 'text-danger' : 'text-muted'">{{ formatNumber(row.large) }}</td>
+                        <td class="table-fit">
+                            <div class="d-flex align-items-end" style="height: 20px; gap: 2px;">
+                                <div v-for="bar in histogram(row)" :key="bar.label" class="bg-primary"
+                                     :title="bar.label + ': ' + bar.count.toLocaleString()"
+                                     :style="{width: '8px', height: Math.max(bar.share * 100, bar.count ? 10 : 2) + '%', opacity: bar.count ? 1 : 0.25}"></div>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card overflow-hidden mt-4" v-if="ready && payloads.enabled && payloads.large.length">
+            <div class="card-header">
+                <h2 class="h6 m-0">Recent Large Payloads <small class="text-muted">(over {{ formatBytes(payloads.warn_bytes) }})</small></h2>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                    <tr>
+                        <th>Job</th>
+                        <th>Queue</th>
+                        <th class="text-end table-fit">Size</th>
+                        <th class="text-end table-fit">Pushed</th>
+                    </tr>
+                    </thead>
+
+                    <tbody>
+                    <tr v-for="payload in payloads.large" :key="payload.id + ':' + payload.at">
+                        <td class="wrap-cell">
+                            <router-link v-if="payload.id" :title="payload.job" :to="{ name: 'job-preview', params: { type: 'pending', jobId: payload.id } }">{{ jobBaseName(payload.job) }}</router-link>
+                            <span v-else :title="payload.job">{{ jobBaseName(payload.job) }}</span>
+                        </td>
+                        <td class="text-muted">{{ payload.queue }} <small>{{ payload.connection }}</small></td>
+                        <td class="text-end table-fit">{{ formatBytes(payload.bytes) }}</td>
+                        <td class="text-end text-muted table-fit">{{ readableTimestamp(payload.at) }}</td>
                     </tr>
                     </tbody>
                 </table>
