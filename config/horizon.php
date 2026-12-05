@@ -430,7 +430,9 @@ return [
     | by job class; "circuit_open" counts jobs an open throttle held back.
     |
     | redis_memory_high needs redis insight. It fires at the threshold's
-    | percentage of maxmemory, on the Redis servers that have a limit.
+    | percentage of maxmemory, on the Redis servers that have a limit. So
+    | does redis_eviction_policy, which is critical for allkeys-* policies
+    | (queued jobs may be evicted) and a warning for volatile-* policies.
     |
     | horizon_down only runs from "php artisan horizon:check", which you
     | should schedule every minute; it exits non-zero while any check is
@@ -481,6 +483,7 @@ return [
             'stranded_lock' => ['enabled' => true, 'threshold' => 300],
             'limiter_drop' => ['enabled' => true, 'threshold' => 10, 'window' => 3600, 'circuit_open' => 0, 'groups' => []],
             'redis_memory_high' => ['enabled' => true, 'for' => 300, 'threshold' => 85],
+            'redis_eviction_policy' => ['enabled' => true, 'cooldown' => 86400],
         ],
     ],
 

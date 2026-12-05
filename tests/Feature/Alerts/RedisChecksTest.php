@@ -57,6 +57,48 @@ class RedisChecksTest extends AlertTestCase
         $this->assertStringContainsString('horizon.redis_insight.enabled', app(AlertRepository::class)->checkStatuses()['redis_memory_high']['unavailable']);
     }
 
+    public function test_redis_eviction_policy_fires_at_once_with_the_severity_of_the_policy()
+    {
+        $this->onlyCheck('redis_eviction_policy');
+
+        $this->sampled([
+            $this->server('horizon', ['maxmemory' => 1000, 'maxmemory_policy' => 'allkeys-lru']),
+            $this->server('queues', ['maxmemory' => 1000, 'maxmemory_policy' => 'volatile-ttl']),
+            $this->server('safe', ['maxmemory' => 1000, 'maxmemory_policy' => 'noeviction']),
+            ['name' => 'down', 'available' => false, 'unavailable' => 'INFO failed (NOPERM)', 'info' => null],
+        ]);
+
+        $this->runChecks();
+
+        $this->assertSame(['redis_eviction_policy:horizon', 'redis_eviction_policy:queues'], $this->keysOf('redis_eviction_policy'));
+        $this->assertSame('critical', $this->states()['redis_eviction_policy:horizon']->alert->severity);
+        $this->assertSame('warning', $this->states()['redis_eviction_policy:queues']->alert->severity);
+        $this->assertStringContainsString('queued jobs', $this->states()['redis_eviction_policy:horizon']->alert->summary);
+        $this->assertSame(['connection' => 'queues', 'policy' => 'volatile-ttl', 'maxmemory' => 1000], $this->states()['redis_eviction_policy:queues']->alert->context);
+        $this->assertCount(2, $this->notifier->sent);
+    }
+
+    public function test_redis_eviction_policy_reminds_once_a_day_and_recovers_with_a_safe_policy()
+    {
+        $this->onlyCheck('redis_eviction_policy');
+
+        $this->sampled([$this->server('horizon', ['maxmemory' => 1000, 'maxmemory_policy' => 'allkeys-lru'])]);
+        $this->runChecks();
+
+        $this->travel(3600)->seconds();
+        $this->runChecks();
+        $this->assertCount(1, $this->notifier->sent);
+
+        $this->travel(86400)->seconds();
+        $this->runChecks();
+        $this->assertCount(2, $this->notifier->sent);
+
+        $this->sampled([$this->server('horizon', ['maxmemory' => 1000, 'maxmemory_policy' => 'noeviction'])]);
+        $this->runChecks();
+
+        $this->assertSame([], $this->keysOf('redis_eviction_policy'));
+    }
+
     /**
      * Keep a sample of the given servers as the latest.
      *
