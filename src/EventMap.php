@@ -46,6 +46,10 @@ trait EventMap
             Listeners\RecordAlertEvent::class.'@reservationsExpired',
         ],
 
+        Events\JobsMoved::class => [
+            Listeners\MarkJobsAsMoved::class,
+        ],
+
         \Illuminate\Queue\Events\JobProcessing::class => [
             Listeners\FailStoppedJob::class,
         ],

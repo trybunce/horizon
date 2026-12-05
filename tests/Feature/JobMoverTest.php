@@ -2,9 +2,12 @@
 
 namespace Laravel\Horizon\Tests\Feature;
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use InvalidArgumentException;
+use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Events\JobsMoved;
 use Laravel\Horizon\JobMover;
 use Laravel\Horizon\Tests\IntegrationTest;
 
@@ -52,6 +55,56 @@ class JobMoverTest extends IntegrationTest
 
         $this->assertSame(5, $this->mover()->move('redis', 'default', 'redis', 'low', ['limit' => 10])['moved']);
         $this->assertSame($ids, $this->ids(Redis::connection()->lrange('queues:low', 0, -1)));
+    }
+
+    public function test_each_moved_chunk_is_announced()
+    {
+        config(['horizon.move.chunk' => 2]);
+
+        $ready = [Queue::push(new Jobs\BasicJob), Queue::push(new Jobs\BasicJob), Queue::push(new Jobs\BasicJob)];
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+
+        $events = [];
+
+        Event::listen(JobsMoved::class, function ($event) use (&$events) {
+            $events[] = [$event->connection, $event->from, $event->toConnection, $event->to, $event->delayed, $event->payloads->map->id()->all()];
+        });
+
+        $this->mover()->move('redis', 'default', 'redis', 'low', ['source' => 'both']);
+
+        $this->assertSame([
+            ['redis', 'default', 'redis', 'low', false, array_slice($ready, 0, 2)],
+            ['redis', 'default', 'redis', 'low', false, [$ready[2]]],
+            ['redis', 'default', 'redis', 'low', true, [$delayed]],
+        ], $events);
+    }
+
+    public function test_the_records_of_moved_jobs_point_at_their_new_queue_and_connection()
+    {
+        config(['queue.connections.redis-long' => array_merge(config('queue.connections.redis'), ['retry_after' => 600])]);
+
+        $ready = Queue::push(new Jobs\BasicJob);
+        $delayed = Queue::later(60, new Jobs\BasicJob);
+
+        $this->mover()->move('redis', 'default', 'redis-long', 'low', ['source' => 'both']);
+
+        foreach (app(JobRepository::class)->getJobs([$ready, $delayed]) as $job) {
+            $this->assertSame('redis-long', $job->connection);
+            $this->assertSame('low', $job->queue);
+            $this->assertSame('pending', $job->status);
+        }
+    }
+
+    public function test_moving_a_job_whose_record_expired_does_not_bring_the_record_back()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+
+        Redis::connection('horizon')->del($id);
+
+        $this->mover()->move('redis', 'default', 'redis', 'low');
+
+        $this->assertSame(0, Redis::connection('horizon')->exists($id));
+        $this->assertSame(1, Redis::connection()->llen('queues:low'));
     }
 
     public function test_jobs_can_not_be_moved_onto_the_queue_they_wait_on()

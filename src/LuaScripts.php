@@ -472,6 +472,27 @@ LUA;
     }
 
     /**
+     * Get the Lua script for pointing the records of moved jobs at their new queue, skipping records that expired.
+     *
+     * KEYS[1...] - The job record hashes
+     * ARGV[1] - The name of the connection the jobs were moved to
+     * ARGV[2] - The queue the jobs were moved to
+     * ARGV[3] - The current timestamp
+     *
+     * @return string
+     */
+    public static function updateMovedJobs()
+    {
+        return <<<'LUA'
+            for i = 1, #KEYS do
+                if redis.call('exists', KEYS[i]) == 1 then
+                    redis.call('hmset', KEYS[i], 'connection', ARGV[1], 'queue', ARGV[2], 'updated_at', ARGV[3])
+                end
+            end
+LUA;
+    }
+
+    /**
      * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
      *
      * KEYS[1] - The lock index sorted set, scored by expiry

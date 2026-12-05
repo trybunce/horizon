@@ -846,6 +846,32 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Point the records of the given jobs at the queue they were moved to.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  \Illuminate\Support\Collection  $payloads
+     * @return void
+     */
+    public function moved($connection, $queue, Collection $payloads)
+    {
+        $ids = $payloads
+            ->map(fn ($payload) => $payload->decoded['uuid'] ?? $payload->decoded['id'] ?? null)
+            ->filter(fn ($id) => is_string($id) && $id !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        $this->connection()->eval(
+            LuaScripts::updateMovedJobs(), count($ids), ...array_merge($ids, [$connection, $queue, str_replace(',', '.', microtime(true))])
+        );
+    }
+
+    /**
      * Handle the storage of a completed job.
      *
      * @param  \Laravel\Horizon\JobPayload  $payload

@@ -2,8 +2,10 @@
 
 namespace Laravel\Horizon;
 
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use InvalidArgumentException;
+use Laravel\Horizon\Events\JobsMoved;
 
 class JobMover
 {
@@ -29,14 +31,23 @@ class JobMover
     public $queues;
 
     /**
+     * The event dispatcher implementation.
+     *
+     * @var \Illuminate\Contracts\Events\Dispatcher
+     */
+    public $events;
+
+    /**
      * Create a new job mover instance.
      *
      * @param  \Illuminate\Contracts\Queue\Factory  $queues
+     * @param  \Illuminate\Contracts\Events\Dispatcher  $events
      * @return void
      */
-    public function __construct(QueueFactory $queues)
+    public function __construct(QueueFactory $queues, Dispatcher $events)
     {
         $this->queues = $queues;
+        $this->events = $events;
     }
 
     /**
@@ -148,7 +159,7 @@ class JobMover
     }
 
     /**
-     * Move up to the given number of jobs of the given type, a chunk at a time.
+     * Move up to the given number of jobs of the given type, a chunk at a time, announcing each moved chunk.
      *
      * @param  \Laravel\Horizon\RedisQueue  $source
      * @param  string  $from
@@ -172,6 +183,10 @@ class JobMover
             }
 
             $moved += count($chunk);
+
+            $this->events->dispatch(new JobsMoved(
+                $source->getConnectionName(), $from, $target->getConnectionName(), $to, $chunk, $type === 'delayed'
+            ));
         }
 
         return $moved;
