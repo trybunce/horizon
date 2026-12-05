@@ -89,21 +89,42 @@ class FailureGroupsController extends Controller
     /**
      * Get the given failure group with its latest failed job, decoded as on the failed job screen.
      *
+     * The response holds a page of the group's jobs, newest first, from the given cursor, and the
+     * group's failures in ten minute buckets of the day.
+     *
+     * @param  \Illuminate\Http\Request  $request
      * @param  \Laravel\Horizon\Contracts\JobRepository  $jobs
      * @param  string  $fingerprint
      * @return array
      */
-    public function show(JobRepository $jobs, $fingerprint)
+    public function show(Request $request, JobRepository $jobs, $fingerprint)
     {
         $group = $this->findGroup($fingerprint);
+
+        $offset = (int) ($request->validate(['cursor' => ['nullable', 'integer', 'min:0']])['cursor'] ?? 0);
 
         // The latest jobs may have been forgotten or retried since they failed...
         $sample = $jobs->getJobs($this->groups->jobIds($fingerprint, 0, 10))
             ->first(fn ($job) => $job->status === 'failed');
 
+        $ids = $this->groups->jobIds($fingerprint, $offset, static::PER_PAGE + 1);
+
+        $sparkline = $this->groups->sparklines([$fingerprint]);
+
         return [
             'group' => $group,
             'sample' => $sample ? $this->decode($sample) : null,
+            'jobs' => $jobs->getJobs(array_slice($ids, 0, static::PER_PAGE))->map(fn ($job) => [
+                'id' => $job->id,
+                'connection' => $job->connection,
+                'queue' => $job->queue,
+                'status' => $job->status,
+                'failed_at' => $job->failed_at,
+                'retries' => count(json_decode($job->retried_by ?? '[]', true) ?: []),
+            ])->values(),
+            'total_jobs' => $this->groups->countJobs($fingerprint),
+            'next_cursor' => count($ids) > static::PER_PAGE ? $offset + static::PER_PAGE : null,
+            'sparkline' => ['labels' => $sparkline['labels'], 'counts' => $sparkline['counts'][$fingerprint]],
         ];
     }
 

@@ -180,6 +180,38 @@ class FailureGroupsControllerTest extends ControllerTest
             ->assertJsonPath('sample', null);
     }
 
+    public function test_a_group_is_shown_with_a_page_of_its_jobs_and_its_failures_of_the_day()
+    {
+        $jobs = app(JobRepository::class);
+
+        foreach (range(1, 52) as $number) {
+            $jobs->failed(new RuntimeException('Card declined'), 'redis', 'billing', new JobPayload(json_encode([
+                'id' => 'job-'.$number, 'uuid' => 'job-'.$number, 'displayName' => 'App\Jobs\SendInvoice', 'attempts' => 1, 'data' => [],
+            ])));
+
+            $fingerprint = $this->recordFailure('Card declined', 'job-'.$number, 'billing');
+            $this->travel(1)->second();
+        }
+
+        $jobs->storeRetryReference('job-52', 'retry-1');
+        $jobs->deleteFailed('job-51');
+
+        $first = $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.$fingerprint->hash)->assertOk();
+
+        $this->assertSame(52, $first->json('total_jobs'));
+        $this->assertSame(50, $first->json('next_cursor'));
+        $this->assertCount(49, $first->json('jobs'));
+        $this->assertSame(['job-52', 'job-50'], array_column(array_slice($first->json('jobs'), 0, 2), 'id'));
+        $this->assertSame(['connection' => 'redis', 'queue' => 'billing', 'status' => 'failed', 'retries' => 1], collect($first->json('jobs.0'))->only(['connection', 'queue', 'status', 'retries'])->all());
+        $this->assertCount(144, $first->json('sparkline.labels'));
+        $this->assertSame(52, array_sum($first->json('sparkline.counts')));
+
+        $second = $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.$fingerprint->hash.'?cursor=50')->assertOk();
+
+        $this->assertSame(['job-2', 'job-1'], array_column($second->json('jobs'), 'id'));
+        $this->assertNull($second->json('next_cursor'));
+    }
+
     public function test_an_unknown_group_is_not_found_and_an_invalid_fingerprint_is_refused()
     {
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.sha1('missing'))->assertNotFound();

@@ -218,6 +218,23 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
+     * Count the jobs of the given group that failed between the given times.
+     *
+     * @param  string  $fingerprint
+     * @param  int|null  $since
+     * @param  int|null  $until
+     * @return int
+     */
+    public function countJobs($fingerprint, $since = null, $until = null)
+    {
+        return (int) $this->connection()->zcount(
+            $this->key($fingerprint).':jobs',
+            is_null($since) ? '-inf' : (int) $since,
+            is_null($until) ? '+inf' : (int) $until
+        );
+    }
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint

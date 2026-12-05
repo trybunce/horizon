@@ -48,6 +48,16 @@ interface FailureGroupRepository
     public function jobIds($fingerprint, $offset = 0, $limit = 50, $since = null, $until = null);
 
     /**
+     * Count the jobs of the given group that failed between the given times.
+     *
+     * @param  string  $fingerprint
+     * @param  int|null  $since
+     * @param  int|null  $until
+     * @return int
+     */
+    public function countJobs($fingerprint, $since = null, $until = null);
+
+    /**
      * Mark the group with the given fingerprint as resolved.
      *
      * @param  string  $fingerprint
