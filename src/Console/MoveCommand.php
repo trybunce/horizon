@@ -12,6 +12,8 @@ use Symfony\Component\Console\Attribute\AsCommand;
 #[AsCommand(name: 'horizon:move')]
 class MoveCommand extends Command
 {
+    use IdentifiesSystemUser;
+
     /**
      * The name and signature of the console command.
      *
@@ -56,7 +58,7 @@ class MoveCommand extends Command
                 'name' => $this->option('class'),
                 'dry_run' => $this->option('dry-run'),
                 'origin' => 'command',
-                'user' => $this->user(),
+                'user' => $this->systemUser(),
             ]);
         } catch (InvalidArgumentException $e) {
             $this->components->error($e->getMessage());
@@ -98,19 +100,5 @@ class MoveCommand extends Command
         if ($result['skipped'] > 0) {
             $this->components->warn("{$result['skipped']} skipped, as they were not waiting on the queue.");
         }
-    }
-
-    /**
-     * Get the name of the system user running the command, when known.
-     *
-     * @return string|null
-     */
-    protected function user()
-    {
-        if (! function_exists('posix_geteuid') || ! $user = posix_getpwuid(posix_geteuid())) {
-            return null;
-        }
-
-        return $user['name'] ?? null;
     }
 }
