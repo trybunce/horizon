@@ -8,11 +8,13 @@ use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\FailureFingerprint;
+use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
 use Laravel\Horizon\Tests\IntegrationTest;
 use RuntimeException;
 
 class FailureGroupCommandsTest extends IntegrationTest
 {
+    use CapturesJobLogs;
     /**
      * The time the tests start at.
      */
@@ -23,6 +25,15 @@ class FailureGroupCommandsTest extends IntegrationTest
         parent::setUp();
 
         $this->travelTo(CarbonImmutable::createFromTimestamp(static::NOW));
+    }
+
+    protected function getEnvironmentSetUp($app)
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $this->captureJobLogs($app);
+
+        $app['config']->set('queue.failed.driver', 'null');
     }
 
     public function test_failure_groups_are_listed_most_recently_seen_first()
@@ -102,6 +113,64 @@ class FailureGroupCommandsTest extends IntegrationTest
 
         $this->artisan('horizon:failures:retry', ['fingerprint' => Redis::connection('horizon')->hget($id, 'fingerprint'), '--since' => 'the dawn of time'])
             ->expectsOutputToContain('The --since option must be a date or a UNIX time.')
+            ->assertExitCode(1);
+    }
+
+    public function test_a_group_and_its_failed_jobs_can_be_forgotten_which_is_logged()
+    {
+        $first = $this->failJob(new Jobs\DeclinedChargeJob(1));
+        $this->failJob(new Jobs\DeclinedChargeJob(2));
+        $other = $this->failJob(new Jobs\FailingJob);
+
+        $fingerprint = Redis::connection('horizon')->hget($first, 'fingerprint');
+
+        $this->artisan('horizon:failures:forget', ['fingerprint' => $fingerprint, '--dry-run' => true])
+            ->expectsOutputToContain('Would forget 2 failed jobs of ['.Jobs\DeclinedChargeJob::class.'].')
+            ->assertExitCode(0);
+
+        $this->assertSame(3, $this->failedJobs());
+
+        $this->artisan('horizon:failures:forget', ['fingerprint' => $fingerprint])
+            ->expectsOutputToContain('Forgot 2 failed jobs of ['.Jobs\DeclinedChargeJob::class.'].')
+            ->assertExitCode(0);
+
+        $this->assertSame([$other], Redis::connection('horizon')->zrange('failed_jobs', 0, -1));
+        $this->assertNull(app(FailureGroupRepository::class)->find($fingerprint));
+
+        $record = $this->recordFor('failure_group.forgotten');
+
+        $this->assertSame('warning', $record['level']);
+        $this->assertSame('console', $record['context']['user']);
+        $this->assertSame(2, $record['context']['forgotten']);
+        $this->assertSame($fingerprint, $record['context']['fingerprint']);
+    }
+
+    public function test_forgetting_a_group_in_production_asks_for_confirmation_unless_forced()
+    {
+        $this->app['env'] = 'production';
+
+        $id = $this->failJob(new Jobs\DeclinedChargeJob(1));
+        $fingerprint = Redis::connection('horizon')->hget($id, 'fingerprint');
+
+        $this->artisan('horizon:failures:forget', ['fingerprint' => $fingerprint])
+            ->expectsConfirmation('Forget 1 failed job of ['.Jobs\DeclinedChargeJob::class.']? They can not be recovered.', 'no')
+            ->expectsOutputToContain('Command cancelled.')
+            ->assertExitCode(1);
+
+        $this->assertNotNull(app(FailureGroupRepository::class)->find($fingerprint));
+
+        $this->artisan('horizon:failures:forget', ['fingerprint' => $fingerprint, '--force' => true])
+            ->expectsOutputToContain('Forgot 1 failed job of')
+            ->assertExitCode(0);
+
+        $this->assertNull(app(FailureGroupRepository::class)->find($fingerprint));
+
+        $this->artisan('horizon:failures:forget', ['fingerprint' => $fingerprint, '--force' => true])
+            ->expectsOutputToContain('No failure group matches the given fingerprint.')
+            ->assertExitCode(1);
+
+        $this->artisan('horizon:failures:forget', ['fingerprint' => 'abc', '--force' => true])
+            ->expectsOutputToContain('The fingerprint must be 40 lowercase hexadecimal characters.')
             ->assertExitCode(1);
     }
 

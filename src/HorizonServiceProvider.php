@@ -230,6 +230,7 @@ class HorizonServiceProvider extends ServiceProvider
                 Console\ContinueSupervisorCommand::class,
                 Console\FailuresCommand::class,
                 Console\ForgetFailedCommand::class,
+                Console\ForgetFailuresCommand::class,
                 Console\HorizonCommand::class,
                 Console\InstallCommand::class,
                 Console\ListCommand::class,
