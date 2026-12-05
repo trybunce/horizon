@@ -171,6 +171,67 @@ LUA;
     }
 
     /**
+     * Record the size of a pushed payload for each of its subjects, such as its job class and queue.
+     *
+     * A large payload is also counted and added to the sorted set of recent large payloads,
+     * which keeps them for the given number of seconds, up to the given number of them. The
+     * largest size of each subject ever recorded is kept without expiring.
+     *
+     * KEYS[1] - The name of the payload sizes hash of the current trend bucket
+     * KEYS[2] - The name of the sorted set of recent large payloads
+     * KEYS[3] - The name of the hash of the largest size of each subject
+     * ARGV[1] - The number of seconds to keep the bucket and the large payloads
+     * ARGV[2] - The size of the payload in bytes
+     * ARGV[3] - The index of the payload's size class in the histogram
+     * ARGV[4] - "1" when the payload is large, "0" otherwise
+     * ARGV[5] - The current timestamp
+     * ARGV[6] - The JSON entry of the payload in the recent large payloads
+     * ARGV[7] - The most large payloads to keep
+     * ARGV[8...] - The JSON encoded subjects
+     *
+     * @return string
+     */
+    public static function recordPayloadSize()
+    {
+        return <<<'LUA'
+            local size = tonumber(ARGV[2])
+            local large = ARGV[4] == '1'
+
+            for i = 8, #ARGV do
+                local subject = ARGV[i]
+                local max = redis.call('hget', KEYS[1], 'max:' .. subject)
+
+                redis.call('hincrby', KEYS[1], 'count:' .. subject, 1)
+                redis.call('hincrby', KEYS[1], 'bytes:' .. subject, size)
+                redis.call('hincrby', KEYS[1], 'h' .. ARGV[3] .. ':' .. subject, 1)
+
+                if not max or size > tonumber(max) then
+                    redis.call('hset', KEYS[1], 'max:' .. subject, size)
+                end
+
+                local lifetime = redis.call('hget', KEYS[3], subject)
+
+                if not lifetime or size > tonumber(lifetime) then
+                    redis.call('hset', KEYS[3], subject, size)
+                end
+
+                if large then
+                    redis.call('hincrby', KEYS[1], 'large:' .. subject, 1)
+                end
+            end
+
+            redis.call('expire', KEYS[1], ARGV[1])
+
+            if large then
+                redis.call('zadd', KEYS[2], ARGV[5], ARGV[6])
+                redis.call('zremrangebyscore', KEYS[2], '-inf', '(' .. (tonumber(ARGV[5]) - tonumber(ARGV[1])))
+                redis.call('zremrangebyrank', KEYS[2], 0, -(tonumber(ARGV[7]) + 1))
+                redis.call('expire', KEYS[2], ARGV[1])
+            end
+LUA;
+    }
+
+    /**
      * Register the tasks a scheduler considers on a tick.
      *
      * KEYS[1] - The name of the tasks hash

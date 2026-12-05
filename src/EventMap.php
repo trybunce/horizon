@@ -129,6 +129,7 @@ trait EventMap
             Listeners\RecordTrends::class,
             Listeners\SampleInsights::class.'@master',
             Listeners\VerifyLockIndex::class,
+            Listeners\SampleRedisInsight::class,
         ],
 
         Events\SupervisorLooped::class => [

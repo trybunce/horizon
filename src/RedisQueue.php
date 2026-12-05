@@ -156,6 +156,17 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Get the Redis key of the list of the given queue's ready jobs, without the connection's prefix.
+     *
+     * @param  string|null  $queue
+     * @return string
+     */
+    public function redisKey($queue = null)
+    {
+        return $this->queueKey($queue);
+    }
+
+    /**
      * Get the Redis key of the given queue.
      *
      * @param  string|null  $queue

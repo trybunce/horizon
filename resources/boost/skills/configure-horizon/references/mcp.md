@@ -24,6 +24,7 @@ Register `php artisan mcp:start horizon` as a stdio MCP server in the agent. Set
 - `get-metrics`: throughput, runtime and totals per job class, queue or scheduled task, or one entry's snapshot history
 - `get-trends`: backlog, wait and failures per queue over the trends window, and worker restarts by reason with insights
 - `list-batches` and `get-batch`: batches with their progress, and a batch's failed jobs
+- `get-redis-insight`: each Redis server's memory against `maxmemory`, its eviction policy assessed, fragmentation and evictions, the families of Horizon's keys and queue sizes in bytes, and the job classes with the largest payloads
 
 Jobs are returned with their masked arguments and a few limits only. Exceptions are cut to `mcp.exception_length` characters (4000) unless `get-job` is called with `full_exception`.
 

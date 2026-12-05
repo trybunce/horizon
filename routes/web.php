@@ -55,6 +55,10 @@ Route::prefix('api')->group(function () {
     Route::get('/worker-resources', 'InsightsController@workerResources')->name('horizon.worker-resources.index');
     Route::get('/supervisor-insights', 'InsightsController@supervisors')->name('horizon.supervisor-insights.index');
 
+    // Redis Insight Routes...
+    Route::get('/redis', 'RedisInsightController@index')->name('horizon.redis.index');
+    Route::get('/payloads', 'PayloadSizesController@index')->name('horizon.payloads.index');
+
     // Alert Routes...
     Route::get('/alerts', 'AlertsController@index')->name('horizon.alerts.index');
     Route::get('/alerts/history', 'AlertsController@history')->name('horizon.alerts.history');

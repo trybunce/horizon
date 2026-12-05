@@ -18,6 +18,7 @@ use Laravel\Horizon\Exceptions\RetryWindowExpired;
 use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Locks\DebouncedJobs;
+use Laravel\Horizon\PayloadSizes;
 use Laravel\Horizon\ReleaseReasons;
 
 class LogJobLifecycle
@@ -78,6 +79,29 @@ class LogJobLifecycle
         }
 
         $this->warnIfAvailableAfterRetryUntil($event);
+
+        $this->warnIfPayloadIsLarge($event);
+    }
+
+    /**
+     * Warn about a job whose payload is over the configured warning size.
+     *
+     * Every large payload is logged, whatever share of the payload sizes is sampled.
+     *
+     * @param  \Laravel\Horizon\Events\JobPending  $event
+     * @return void
+     */
+    protected function warnIfPayloadIsLarge(JobPending $event)
+    {
+        if (! PayloadSizes::enabled() || ! PayloadSizes::isLarge($bytes = strlen($event->payload->value))) {
+            return;
+        }
+
+        $this->logger->job(
+            'warning', 'job.payload_large', $event->payload, $event->connectionName, $event->queue,
+            'has a payload of '.PayloadSizes::readable($bytes).', over the warning size of '.PayloadSizes::readable(PayloadSizes::warnBytes()),
+            ['bytes' => $bytes, 'warn_bytes' => PayloadSizes::warnBytes()]
+        );
     }
 
     /**

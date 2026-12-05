@@ -1,6 +1,6 @@
 ---
 name: configuring-horizon
-description: "Use this skill whenever the user mentions Horizon by name in a Laravel context. Covers the full Horizon lifecycle: installing Horizon (horizon:install, Sail setup), configuring config/horizon.php (supervisor blocks, queue assignments, balancing strategies, minProcesses/maxProcesses, weighted queues, front-of-queue dispatch), fixing the dashboard (authorization via Gate::define viewHorizon, blank metrics, horizon:snapshot scheduling), pausing and resuming masters, supervisors and queues, dashboard job actions (delete, run now, retry, stop, empty queue), job arguments and search, the Locks & Limits screen and its drop-in job middleware, job lifecycle logging, metrics, trends, insights, Prometheus export, the Schedule screen, the read-only MCP server, and troubleshooting production issues (worker crashes, timeout chain ordering, LongWaitDetected notifications, waits config). Also covers job tagging and silencing. For alert checks and their delivery, use the horizon-alerts skill. Do not use for generic Laravel queues without Horizon, SQS or database drivers, standalone Redis setup, Linux supervisord, Telescope, or job batching."
+description: "Use this skill whenever the user mentions Horizon by name in a Laravel context. Covers the full Horizon lifecycle: installing Horizon (horizon:install, Sail setup), configuring config/horizon.php (supervisor blocks, queue assignments, balancing strategies, minProcesses/maxProcesses, weighted queues, front-of-queue dispatch), fixing the dashboard (authorization via Gate::define viewHorizon, blank metrics, horizon:snapshot scheduling), pausing and resuming masters, supervisors and queues, dashboard job actions (delete, run now, retry, stop, empty queue), job arguments and search, the Locks & Limits screen and its drop-in job middleware, job lifecycle logging, metrics, trends, insights, Prometheus export, the Schedule screen, payload sizes and Redis memory insight, the read-only MCP server, and troubleshooting production issues (worker crashes, timeout chain ordering, LongWaitDetected notifications, waits config). Also covers job tagging and silencing. For alert checks and their delivery, use the horizon-alerts skill. Do not use for generic Laravel queues without Horizon, SQS or database drivers, standalone Redis setup, Linux supervisord, Telescope, or job batching."
 license: MIT
 metadata:
   author: laravel
@@ -32,6 +32,7 @@ For deeper guidance on specific topics, read the relevant reference file before 
 - `references/prometheus.md` covers the Prometheus scrape endpoint and the Grafana dashboard
 - `references/schedule.md` covers the Schedule screen, Run Now, paused tasks, task metrics, and `Horizon::assertScheduleIsValid()`
 - `references/mcp.md` covers the read-only MCP server and serving it over HTTP
+- `references/redis-insight.md` covers payload sizes, Redis memory and eviction policy, and the Redis screen
 
 ## Basic Usage
 
@@ -82,7 +83,7 @@ protected function gate(): void
 
 ### Inspecting a Running Horizon
 
-When the `laravel/mcp` package is installed, Horizon registers a read-only MCP server named `horizon`. Prefer its tools (`queue-overview`, `list-supervisors`, `list-jobs`, `get-job`, `get-metrics`, `get-trends`, `list-batches`, `get-batch`) to inspect queues, workers and failed jobs before changing configuration. See `references/mcp.md`.
+When the `laravel/mcp` package is installed, Horizon registers a read-only MCP server named `horizon`. Prefer its tools (`queue-overview`, `list-supervisors`, `list-jobs`, `get-job`, `get-metrics`, `get-trends`, `list-batches`, `get-batch`, `get-redis-insight`) to inspect queues, workers and failed jobs before changing configuration. See `references/mcp.md`.
 
 ## Verification
 

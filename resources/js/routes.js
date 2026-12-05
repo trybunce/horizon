@@ -6,6 +6,7 @@ import metrics from './screens/metrics/index.vue';
 import metricsJobs from './screens/metrics/jobs.vue';
 import metricsQueues from './screens/metrics/queues.vue';
 import metricsPreview from './screens/metrics/preview.vue';
+import redis from './screens/redis/index.vue';
 import recentJobs from './screens/recentJobs/index.vue';
 import recentJobsJob from './screens/recentJobs/job.vue';
 import failedJobs from './screens/failedJobs/index.vue';
@@ -76,6 +77,12 @@ export default [
                 component: metricsPreview,
             },
         ],
+    },
+
+    {
+        path: '/redis',
+        name: 'redis',
+        component: redis,
     },
 
     {
