@@ -5,6 +5,7 @@ namespace Laravel\Horizon;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\JobRepository;
+use Throwable;
 
 class JobRescheduler
 {
@@ -104,6 +105,32 @@ class JobRescheduler
         }
 
         return $outcome;
+    }
+
+    /**
+     * Get the UNIX timestamp of the given ISO 8601 date and time, or of the given number of seconds.
+     *
+     * A number of seconds is a UNIX timestamp, or a delay counted from now when relative.
+     *
+     * @param  mixed  $value
+     * @param  bool  $relative
+     * @return int|null
+     */
+    public static function timestamp($value, $relative = false)
+    {
+        if (is_int($value) || (is_string($value) && preg_match('/^\d{1,11}$/', $value))) {
+            return $relative ? CarbonImmutable::now()->getTimestamp() + (int) $value : (int) $value;
+        }
+
+        if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?(Z|[+-]\d{2}(:?\d{2})?)?$/i', $value)) {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse($value)->getTimestamp();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

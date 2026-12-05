@@ -100,6 +100,7 @@ Route::prefix('api')->group(function () {
 
     // Move Routes...
     Route::post('/queues/{connection}/{queue}/move', 'MoveJobsController@store')->name('horizon.queues-move.store');
+    Route::post('/jobs/{id}/reschedule', 'RescheduleJobController@store')->name('horizon.jobs-reschedule.store');
 
     // Lock Routes...
     Route::get('/locks/unique', 'LocksController@index')->name('horizon.locks.index');
