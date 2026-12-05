@@ -1,0 +1,102 @@
+<?php
+
+namespace Laravel\Horizon\Tests\Feature;
+
+use Exception;
+use Laravel\Horizon\FailureFingerprint;
+use Laravel\Horizon\Tests\IntegrationTest;
+use ReflectionProperty;
+use RuntimeException;
+
+class FailureFingerprintTest extends IntegrationTest
+{
+    public function test_the_fingerprint_hashes_the_job_exception_class_message_and_frame()
+    {
+        $fingerprint = new FailureFingerprint('App\Jobs\SendInvoice', RuntimeException::class, ' Card declined ', 'app/Jobs/SendInvoice.php:12');
+
+        $this->assertSame(sha1('App\Jobs\SendInvoice|RuntimeException|Card declined|app/Jobs/SendInvoice.php:12'), $fingerprint->hash);
+        $this->assertSame(' Card declined ', $fingerprint->message);
+        $this->assertSame('Card declined', $fingerprint->normalized);
+    }
+
+    public function test_each_part_changes_the_fingerprint()
+    {
+        $hashes = collect([
+            ['App\Jobs\SendInvoice', RuntimeException::class, 'Card declined', 'app/Jobs/SendInvoice.php:12'],
+            ['App\Jobs\Refund', RuntimeException::class, 'Card declined', 'app/Jobs/SendInvoice.php:12'],
+            ['App\Jobs\SendInvoice', Exception::class, 'Card declined', 'app/Jobs/SendInvoice.php:12'],
+            ['App\Jobs\SendInvoice', RuntimeException::class, 'Card expired', 'app/Jobs/SendInvoice.php:12'],
+            ['App\Jobs\SendInvoice', RuntimeException::class, 'Card declined', 'app/Jobs/SendInvoice.php:13'],
+        ])->map(fn ($parts) => (new FailureFingerprint(...$parts))->hash);
+
+        $this->assertCount(5, $hashes->unique());
+    }
+
+    public function test_the_fingerprint_of_an_exception_uses_its_class_message_and_first_frame_outside_vendor()
+    {
+        $exception = $this->exceptionThrownAt([
+            ['file' => base_path('vendor/guzzlehttp/guzzle/src/Client.php'), 'line' => 20],
+            ['file' => base_path('vendor/laravel/framework/src/Illuminate/Http/Client/PendingRequest.php'), 'line' => 30],
+            ['function' => 'call_user_func'],
+            ['file' => base_path('app/Services/Billing.php'), 'line' => 41],
+            ['file' => base_path('app/Jobs/SendInvoice.php'), 'line' => 12],
+        ], 'Card declined');
+
+        $fingerprint = FailureFingerprint::for('App\Jobs\SendInvoice', $exception);
+
+        $this->assertSame(RuntimeException::class, $fingerprint->exception);
+        $this->assertSame('Card declined', $fingerprint->message);
+        $this->assertSame('app/Services/Billing.php:41', $fingerprint->frame);
+        $this->assertSame(sha1('App\Jobs\SendInvoice|RuntimeException|Card declined|app/Services/Billing.php:41'), $fingerprint->hash);
+    }
+
+    public function test_the_frame_is_where_the_exception_was_thrown_when_that_is_outside_vendor()
+    {
+        $exception = $this->exceptionThrownAt([
+            ['file' => base_path('app/Jobs/SendInvoice.php'), 'line' => 12],
+            ['file' => base_path('vendor/laravel/framework/src/Illuminate/Queue/Worker.php'), 'line' => 30],
+        ]);
+
+        $this->assertSame('app/Jobs/SendInvoice.php:12', FailureFingerprint::frame($exception));
+    }
+
+    public function test_frames_outside_the_application_keep_their_path_and_vendor_frames_anywhere_are_skipped()
+    {
+        $exception = $this->exceptionThrownAt([
+            ['file' => '/opt/packages/vendor/acme/sdk/src/Client.php', 'line' => 5],
+            ['file' => 'C:\\www\\vendor\\acme\\sdk\\src\\Client.php', 'line' => 6],
+            ['file' => '/opt/packages/acme/src/Client.php', 'line' => 7],
+        ]);
+
+        $this->assertSame('/opt/packages/acme/src/Client.php:7', FailureFingerprint::frame($exception));
+    }
+
+    public function test_the_frame_is_empty_when_every_frame_is_in_vendor()
+    {
+        $exception = $this->exceptionThrownAt([
+            ['file' => base_path('vendor/laravel/framework/src/Illuminate/Queue/Worker.php'), 'line' => 30],
+        ]);
+
+        $this->assertSame('', FailureFingerprint::frame($exception));
+    }
+
+    /**
+     * Make an exception thrown at the first of the given frames, called from the others.
+     *
+     * @param  array  $frames
+     * @param  string  $message
+     * @return \RuntimeException
+     */
+    protected function exceptionThrownAt(array $frames, $message = 'Failed')
+    {
+        $exception = new RuntimeException($message);
+
+        $throwSite = array_shift($frames);
+
+        (new ReflectionProperty(Exception::class, 'file'))->setValue($exception, $throwSite['file']);
+        (new ReflectionProperty(Exception::class, 'line'))->setValue($exception, $throwSite['line']);
+        (new ReflectionProperty(Exception::class, 'trace'))->setValue($exception, $frames);
+
+        return $exception;
+    }
+}
