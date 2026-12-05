@@ -8,10 +8,13 @@ use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\JobRescheduler;
+use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
 use Laravel\Horizon\Tests\IntegrationTest;
 
 class RescheduleJobTest extends IntegrationTest
 {
+    use CapturesJobLogs;
+
     protected function tearDown(): void
     {
         CarbonImmutable::setTestNow();
@@ -87,6 +90,44 @@ class RescheduleJobTest extends IntegrationTest
         $this->assertSame(0, Redis::connection()->llen('queues:default'));
     }
 
+    public function test_rescheduled_jobs_are_logged_with_who_rescheduled_them()
+    {
+        CarbonImmutable::setTestNow($now = CarbonImmutable::now()->addYear()->setTime(12, 0));
+
+        $id = Queue::later(60, new Jobs\BasicJob);
+        $other = Queue::later(60, new Jobs\BasicJob);
+
+        app(JobRescheduler::class)->reschedule($id, CarbonImmutable::now()->addHour()->getTimestamp(), ['origin' => 'dashboard', 'user' => 7]);
+        app(JobRescheduler::class)->reschedule($other, CarbonImmutable::now()->subHour()->getTimestamp(), ['origin' => 'command']);
+
+        $records = collect($this->records())->where('event', 'job.rescheduled')->values();
+
+        $this->assertCount(2, $records);
+        $this->assertSame('info', $records[0]['level']);
+        $this->assertSame("[job:{$id}] was rescheduled to run at {$now->addHour()->toIso8601String()}", $records[0]['message']);
+        $this->assertSame([
+            'event' => 'job.rescheduled',
+            'job_id' => $id,
+            'job' => Jobs\BasicJob::class,
+            'connection' => 'redis',
+            'queue' => 'default',
+            'previous_available_at' => CarbonImmutable::now()->addMinute()->getTimestamp(),
+            'available_at' => CarbonImmutable::now()->addHour()->getTimestamp(),
+            'origin' => 'dashboard',
+            'user' => 7,
+        ], $records[0]['context']);
+        $this->assertSame("[job:{$other}] was rescheduled to run now", $records[1]['message']);
+        $this->assertSame(CarbonImmutable::now()->getTimestamp(), $records[1]['context']['available_at']);
+        $this->assertNull($records[1]['context']['user']);
+    }
+
+    public function test_jobs_that_were_not_rescheduled_are_not_logged()
+    {
+        app(JobRescheduler::class)->reschedule('missing', time() + 60);
+
+        $this->assertSame([], collect($this->records())->where('event', 'job.rescheduled')->all());
+    }
+
     public function test_unknown_jobs_can_not_be_rescheduled()
     {
         $this->assertSame(JobRescheduler::MISSING, app(JobRescheduler::class)->reschedule('missing', time() + 60));
@@ -116,6 +157,19 @@ class RescheduleJobTest extends IntegrationTest
 
         $this->assertSame(JobRescheduler::NO_LONGER_DELAYED, app(JobRescheduler::class)->reschedule($id, time() + 600));
         $this->assertSame(0, Redis::connection()->exists('queues:default:delayed'));
+    }
+
+    /**
+     * Configure the environment.
+     *
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return void
+     */
+    protected function getEnvironmentSetUp($app)
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $this->captureJobLogs($app);
     }
 
     /**
