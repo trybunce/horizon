@@ -14,6 +14,18 @@ class FailureFingerprint
     const MESSAGE_LENGTH = 2000;
 
     /**
+     * The patterns replacing the variable parts of a message, applied in order.
+     *
+     * @var array<string, string>
+     */
+    public static $normalizers = [
+        '/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i' => '{uuid}',
+        '/\b0x[0-9a-f]+\b/i' => '{hex}',
+        // Hex strings have a digit and a letter, so plain words and numbers are left alone...
+        '/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b/i' => '{hex}',
+    ];
+
+    /**
      * The fingerprint, the SHA-1 hash of the parts below.
      *
      * @var string
@@ -95,7 +107,13 @@ class FailureFingerprint
      */
     public static function normalize($message)
     {
-        return trim(mb_substr((string) $message, 0, static::MESSAGE_LENGTH));
+        $message = mb_substr((string) $message, 0, static::MESSAGE_LENGTH);
+
+        foreach (static::$normalizers as $pattern => $replacement) {
+            $message = preg_replace($pattern, $replacement, $message) ?? $message;
+        }
+
+        return trim($message);
     }
 
     /**

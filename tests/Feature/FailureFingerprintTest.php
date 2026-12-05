@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Tests\Feature;
 use Exception;
 use Laravel\Horizon\FailureFingerprint;
 use Laravel\Horizon\Tests\IntegrationTest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use RuntimeException;
 
@@ -30,6 +31,24 @@ class FailureFingerprintTest extends IntegrationTest
         ])->map(fn ($parts) => (new FailureFingerprint(...$parts))->hash);
 
         $this->assertCount(5, $hashes->unique());
+    }
+
+    #[DataProvider('messages')]
+    public function test_variable_parts_of_messages_are_replaced($message, $expected)
+    {
+        $this->assertSame($expected, FailureFingerprint::normalize($message));
+    }
+
+    public static function messages()
+    {
+        return [
+            'uuid' => ['Order 9b2f7c1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b not found', 'Order {uuid} not found'],
+            'upper case uuid' => ['Lock 9B2F7C1E-3A4D-4E5F-8A9B-0C1D2E3F4A5B held', 'Lock {uuid} held'],
+            'hex string' => ['Commit 3f9a2b7c1d not found', 'Commit {hex} not found'],
+            'hex string with 0x' => ['Bad pointer 0x7ffd', 'Bad pointer {hex}'],
+            'short hex string' => ['Commit 3f9a2b7 not found', 'Commit 3f9a2b7 not found'],
+            'word of hex letters' => ['Fallback to deadbeefcafe', 'Fallback to deadbeefcafe'],
+        ];
     }
 
     public function test_the_fingerprint_of_an_exception_uses_its_class_message_and_first_frame_outside_vendor()
