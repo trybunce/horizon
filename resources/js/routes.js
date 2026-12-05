@@ -10,6 +10,7 @@ import recentJobs from './screens/recentJobs/index.vue';
 import recentJobsJob from './screens/recentJobs/job.vue';
 import failedJobs from './screens/failedJobs/index.vue';
 import failedJobsJob from './screens/failedJobs/job.vue';
+import failedGroups from './screens/failedJobs/groups.vue';
 import batches from './screens/batches/index.vue';
 import batchesPreview from './screens/batches/preview.vue';
 import locks from './screens/locks/index.vue';
@@ -110,6 +111,11 @@ export default [
                 path: '',
                 name: 'failed-jobs',
                 component: failedJobs,
+            },
+            {
+                path: 'groups',
+                name: 'failed-groups',
+                component: failedGroups,
             },
             {
                 path: ':jobId',
