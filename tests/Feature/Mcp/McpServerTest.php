@@ -24,7 +24,7 @@ class McpServerTest extends McpTestCase
         $tools = collect(HorizonServer::tools()->items());
 
         $this->assertEqualsCanonicalizing([
-            'queue-overview', 'list-supervisors', 'list-jobs', 'get-job',
+            'queue-overview', 'list-supervisors', 'list-jobs', 'list-failure-groups', 'get-job',
             'get-metrics', 'get-trends', 'list-batches', 'get-batch',
         ], $tools->pluck('name')->all());
 
