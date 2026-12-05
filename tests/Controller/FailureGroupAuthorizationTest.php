@@ -18,4 +18,15 @@ class FailureGroupAuthorizationTest extends ControllerTest
     {
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups')->assertForbidden();
     }
+
+    public function test_failure_groups_can_not_be_shown_or_changed_without_access_to_horizon()
+    {
+        $group = '/horizon/api/failure-groups/'.sha1('group');
+
+        $this->actingAs(new Fakes\User)->getJson($group)->assertForbidden();
+        $this->actingAs(new Fakes\User)->postJson($group.'/retry')->assertForbidden();
+        $this->actingAs(new Fakes\User)->deleteJson($group)->assertForbidden();
+        $this->actingAs(new Fakes\User)->postJson($group.'/resolve')->assertForbidden();
+        $this->actingAs(new Fakes\User)->deleteJson($group.'/resolve')->assertForbidden();
+    }
 }

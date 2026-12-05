@@ -168,6 +168,36 @@ class FailureGroupsController extends Controller
     }
 
     /**
+     * Mark the given group as resolved, so its next failure reopens it as a regression.
+     *
+     * @param  string  $fingerprint
+     * @return array
+     */
+    public function resolve($fingerprint)
+    {
+        $this->findGroup($fingerprint);
+
+        $this->groups->resolve($fingerprint);
+
+        return ['group' => $this->groups->find($fingerprint)];
+    }
+
+    /**
+     * Mark the given group as open again.
+     *
+     * @param  string  $fingerprint
+     * @return array
+     */
+    public function reopen($fingerprint)
+    {
+        $this->findGroup($fingerprint);
+
+        $this->groups->reopen($fingerprint);
+
+        return ['group' => $this->groups->find($fingerprint)];
+    }
+
+    /**
      * Get the name of the user acting on the group.
      *
      * @param  \Illuminate\Http\Request  $request

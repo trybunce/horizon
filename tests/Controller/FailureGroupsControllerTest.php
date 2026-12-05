@@ -300,6 +300,28 @@ class FailureGroupsControllerTest extends ControllerTest
         $this->actingAs(new Fakes\User)->deleteJson('/horizon/api/failure-groups/missing')->assertStatus(422);
     }
 
+    public function test_groups_can_be_resolved_and_reopened()
+    {
+        $fingerprint = $this->recordFailure('Card declined', 'job-1');
+        $this->travel(1)->minute();
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/failure-groups/'.$fingerprint->hash.'/resolve')
+            ->assertOk()
+            ->assertJsonPath('group.state', 'resolved')
+            ->assertJsonPath('group.resolved_at', static::NOW + 60);
+
+        $this->actingAs(new Fakes\User)
+            ->deleteJson('/horizon/api/failure-groups/'.$fingerprint->hash.'/resolve')
+            ->assertOk()
+            ->assertJsonPath('group.state', 'open')
+            ->assertJsonPath('group.resolved_at', null);
+
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/'.sha1('missing').'/resolve')->assertNotFound();
+        $this->actingAs(new Fakes\User)->deleteJson('/horizon/api/failure-groups/'.sha1('missing').'/resolve')->assertNotFound();
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/failure-groups/ABC/resolve')->assertStatus(422);
+    }
+
     public function test_an_unknown_group_is_not_found_and_an_invalid_fingerprint_is_refused()
     {
         $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups/'.sha1('missing'))->assertNotFound();
