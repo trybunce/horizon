@@ -10,12 +10,14 @@ use Laravel\Horizon\Events\MasterSupervisorLooped;
 use Laravel\Horizon\FailureFingerprint;
 use Laravel\Horizon\Listeners\TrimFailedJobs;
 use Laravel\Horizon\MasterSupervisor;
+use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Mockery;
 use RuntimeException;
 
 class FailureGroupsTest extends IntegrationTest
 {
+    use CapturesJobLogs;
     /**
      * The time the tests start at.
      */
@@ -26,6 +28,13 @@ class FailureGroupsTest extends IntegrationTest
         parent::setUp();
 
         $this->travelTo(CarbonImmutable::createFromTimestamp(static::NOW));
+    }
+
+    protected function getEnvironmentSetUp($app)
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $this->captureJobLogs($app);
     }
 
     public function test_jobs_that_fail_the_same_way_are_grouped()
@@ -68,6 +77,30 @@ class FailureGroupsTest extends IntegrationTest
         $this->assertSame(1000, mb_strlen(app(FailureGroupRepository::class)->find($fingerprint)->message));
         $this->assertSame('failed', Redis::connection('horizon')->hget($id, 'status'));
         $this->assertGreaterThan(0, Redis::connection('horizon')->ttl($id));
+    }
+
+    public function test_a_new_group_is_logged_as_a_warning()
+    {
+        $id = $this->failJob(new Jobs\DeclinedChargeJob(1));
+        $this->failJob(new Jobs\DeclinedChargeJob(2));
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        $records = collect($this->records())->where('event', 'failure_group.new')->values();
+
+        $this->assertCount(1, $records);
+        $this->assertSame('warning', $records[0]['level']);
+        $this->assertSame("[job:{$id}] started the new failure group [{$fingerprint}] (RuntimeException)", $records[0]['message']);
+        $this->assertSame([
+            'event' => 'failure_group.new',
+            'job_id' => $id,
+            'job' => Jobs\DeclinedChargeJob::class,
+            'connection' => 'redis',
+            'queue' => 'default',
+            'fingerprint' => $fingerprint,
+            'exception' => RuntimeException::class,
+            'message' => 'Card for invoice 1 was declined',
+        ], $records[0]['context']);
     }
 
     public function test_jobs_that_fail_differently_are_grouped_apart()
