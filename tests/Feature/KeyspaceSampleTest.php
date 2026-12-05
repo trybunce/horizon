@@ -1,0 +1,111 @@
+<?php
+
+namespace Laravel\Horizon\Tests\Feature;
+
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Contracts\RedisInsightRepository;
+use Laravel\Horizon\Contracts\TagRepository;
+use Laravel\Horizon\RedisInsight\KeyspaceSampler;
+use Laravel\Horizon\RedisInsight\Sampler;
+use Laravel\Horizon\Tests\Feature\Concerns\SwitchesRedisClients;
+use Laravel\Horizon\Tests\IntegrationTest;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+class KeyspaceSampleTest extends IntegrationTest
+{
+    use SwitchesRedisClients;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (getenv('REDIS_CLUSTER_HOSTS_AND_PORTS')) {
+            $this->markTestSkipped('Counting every key needs a single Redis node.');
+        }
+    }
+
+    #[DataProvider('redisClients')]
+    public function test_horizons_keys_are_counted_and_measured_by_family($client)
+    {
+        $this->useRedisClient($client);
+
+        resolve(TagRepository::class)->monitor('first');
+
+        $first = Queue::push(new Jobs\BasicJob);
+        $second = Queue::push(new Jobs\BasicJob);
+
+        resolve(TagRepository::class)->add($first, ['first']);
+        Redis::connection('horizon')->set('masters', 'x');
+
+        $sample = resolve(KeyspaceSampler::class)->sample();
+
+        $families = collect($sample['families'])->keyBy('family');
+
+        $this->assertTrue($sample['available']);
+        $this->assertTrue($sample['complete']);
+        $this->assertSame(2, $families['jobs']['keys']);
+        $this->assertSame(2, $families['tags']['keys']);
+        $this->assertSame(1, $families['other']['keys']);
+        $this->assertGreaterThanOrEqual(2, $families['job_lists']['keys']);
+        $this->assertGreaterThan(0, $families['insights']['keys']);
+        $this->assertSame(
+            array_sum(array_map(fn ($key) => (int) Redis::connection('horizon')->executeRaw(['MEMORY', 'USAGE', $this->prefixed($key), 'SAMPLES', '5']), [$first, $second])),
+            $families['jobs']['bytes']
+        );
+        $this->assertSame(count(Redis::connection('horizon')->keys('*')), $sample['sampled_keys']);
+        $this->assertSame(array_sum(array_column($sample['families'], 'bytes')), $sample['sampled_bytes']);
+        $this->assertSame('Job records', $families['jobs']['label']);
+    }
+
+    public function test_keys_outside_horizons_prefix_are_left_out()
+    {
+        Queue::push(new Jobs\BasicJob);
+        Redis::connection('default')->set('unrelated', 'x');
+
+        $sample = resolve(KeyspaceSampler::class)->sample();
+
+        $this->assertSame(count(Redis::connection('horizon')->keys('*')), $sample['sampled_keys']);
+        $this->assertNotContains('other', array_column($sample['families'], 'family'));
+    }
+
+    public function test_the_sample_stops_at_the_most_keys()
+    {
+        config(['horizon.redis_insight.max_keys' => 3]);
+
+        foreach (range(1, 3) as $index) {
+            Queue::push(new Jobs\BasicJob);
+        }
+
+        $sample = resolve(KeyspaceSampler::class)->sample();
+
+        $this->assertFalse($sample['complete']);
+        $this->assertSame(3, $sample['sampled_keys']);
+    }
+
+    public function test_the_keyspace_sample_is_kept_with_the_servers()
+    {
+        Queue::push(new Jobs\BasicJob);
+
+        resolve(Sampler::class)->sample();
+
+        $this->assertTrue(resolve(RedisInsightRepository::class)->latest()['keyspace']['complete']);
+
+        config(['horizon.redis_insight.keyspace_sample' => false]);
+
+        resolve(Sampler::class)->sample();
+
+        $this->assertNull(resolve(RedisInsightRepository::class)->latest()['keyspace']);
+    }
+
+    /**
+     * Get the given key with Horizon's prefix.
+     *
+     * @param  string  $key
+     * @return string
+     */
+    protected function prefixed($key)
+    {
+        return config('horizon.prefix').$key;
+    }
+}

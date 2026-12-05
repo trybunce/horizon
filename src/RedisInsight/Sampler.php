@@ -78,6 +78,9 @@ class Sampler
         $snapshot = [
             'sampled_at' => CarbonImmutable::now()->getTimestamp(),
             'connections' => array_map(fn ($server) => $this->sampleServer($server), $this->connections->all()),
+            'keyspace' => config('horizon.redis_insight.keyspace_sample', true)
+                ? (new KeyspaceSampler($this->redis))->sample()
+                : null,
         ];
 
         $snapshot['duration_ms'] = round((hrtime(true) - $started) / 1e6, 1);

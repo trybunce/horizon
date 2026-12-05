@@ -349,11 +349,16 @@ return [
     | the memory, eviction policy and evictions of each Redis server Horizon
     | uses from INFO. Only these few fields are kept, never hosts or paths.
     |
+    | The keyspace sample scans up to "max_keys" of Horizon's keys and asks
+    | Redis how many bytes each takes, to show what Horizon's memory holds.
+    |
     */
 
     'redis_insight' => [
         'enabled' => env('HORIZON_REDIS_INSIGHT', true),
         'interval' => 300,
+        'keyspace_sample' => true,
+        'max_keys' => 2000,
     ],
 
     /*
