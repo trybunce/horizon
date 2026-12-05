@@ -35,6 +35,7 @@ class AlertManager
         Checks\ReservationExpired::class,
         Checks\StrandedLock::class,
         Checks\LimiterDrop::class,
+        Checks\RedisMemoryHigh::class,
     ];
 
     /**

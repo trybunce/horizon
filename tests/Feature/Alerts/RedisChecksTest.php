@@ -1,0 +1,82 @@
+<?php
+
+namespace Laravel\Horizon\Tests\Feature\Alerts;
+
+use Laravel\Horizon\Alerts\AlertRepository;
+use Laravel\Horizon\Contracts\RedisInsightRepository;
+
+class RedisChecksTest extends AlertTestCase
+{
+    public function test_redis_memory_high_fires_once_memory_stayed_above_the_threshold()
+    {
+        $this->onlyCheck('redis_memory_high');
+
+        $this->sampled([
+            $this->server('horizon', ['used_memory' => 900, 'maxmemory' => 1000, 'maxmemory_policy' => 'noeviction']),
+            $this->server('queues', ['used_memory' => 500, 'maxmemory' => 1000, 'maxmemory_policy' => 'noeviction']),
+            $this->server('unlimited', ['used_memory' => 5000, 'maxmemory' => 0, 'maxmemory_policy' => 'noeviction']),
+            ['name' => 'down', 'available' => false, 'unavailable' => 'INFO failed (NOPERM)', 'info' => null],
+        ]);
+
+        $this->runChecks();
+        $this->assertSame([], $this->notifier->sent);
+
+        $this->travel(300)->seconds();
+        $this->runChecks();
+
+        $this->assertSame(['redis_memory_high:horizon'], $this->keysOf('redis_memory_high'));
+
+        $alert = $this->states()['redis_memory_high:horizon']->alert;
+
+        $this->assertSame('warning', $alert->severity);
+        $this->assertSame('Redis horizon is 90% full', $alert->title);
+        $this->assertStringContainsString('refuses writes', $alert->summary);
+        $this->assertSame(['connection' => 'horizon', 'used_memory' => 900, 'maxmemory' => 1000, 'percent' => 90, 'policy' => 'noeviction', 'threshold' => 85], $alert->context);
+        $this->assertCount(1, $this->notifier->sent);
+    }
+
+    public function test_redis_memory_high_takes_its_threshold_from_the_settings()
+    {
+        $this->onlyCheck('redis_memory_high', ['for' => 0, 'threshold' => 50]);
+
+        $this->sampled([$this->server('queues', ['used_memory' => 500, 'maxmemory' => 1000, 'maxmemory_policy' => 'allkeys-lru'])]);
+
+        $this->runChecks();
+
+        $this->assertSame(['redis_memory_high:queues'], $this->keysOf('redis_memory_high'));
+        $this->assertStringContainsString('evicts keys', $this->states()['redis_memory_high:queues']->alert->summary);
+    }
+
+    public function test_redis_memory_high_is_not_running_without_redis_insight()
+    {
+        config(['horizon.redis_insight.enabled' => false]);
+        $this->onlyCheck('redis_memory_high');
+
+        $this->runChecks();
+
+        $this->assertStringContainsString('horizon.redis_insight.enabled', app(AlertRepository::class)->checkStatuses()['redis_memory_high']['unavailable']);
+    }
+
+    /**
+     * Keep a sample of the given servers as the latest.
+     *
+     * @param  array  $connections
+     * @return void
+     */
+    protected function sampled(array $connections)
+    {
+        app(RedisInsightRepository::class)->record(['sampled_at' => now()->getTimestamp(), 'connections' => $connections]);
+    }
+
+    /**
+     * Make an available sampled server with the given INFO.
+     *
+     * @param  string  $name
+     * @param  array  $info
+     * @return array
+     */
+    protected function server($name, array $info)
+    {
+        return ['name' => $name, 'available' => true, 'unavailable' => null, 'nodes' => 1, 'info' => $info];
+    }
+}
