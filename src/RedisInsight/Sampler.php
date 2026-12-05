@@ -1,0 +1,86 @@
+<?php
+
+namespace Laravel\Horizon\RedisInsight;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Support\Arr;
+use Laravel\Horizon\Contracts\RedisInsightRepository;
+
+class Sampler
+{
+    /**
+     * The Redis factory implementation.
+     *
+     * @var \Illuminate\Contracts\Redis\Factory
+     */
+    public $redis;
+
+    /**
+     * The Redis servers Horizon uses.
+     *
+     * @var \Laravel\Horizon\RedisInsight\Connections
+     */
+    public $connections;
+
+    /**
+     * The Redis insight repository implementation.
+     *
+     * @var \Laravel\Horizon\Contracts\RedisInsightRepository
+     */
+    public $insights;
+
+    /**
+     * Create a new sampler instance.
+     *
+     * @param  \Illuminate\Contracts\Redis\Factory  $redis
+     * @param  \Laravel\Horizon\RedisInsight\Connections  $connections
+     * @param  \Laravel\Horizon\Contracts\RedisInsightRepository  $insights
+     * @return void
+     */
+    public function __construct(RedisFactory $redis, Connections $connections, RedisInsightRepository $insights)
+    {
+        $this->redis = $redis;
+        $this->connections = $connections;
+        $this->insights = $insights;
+    }
+
+    /**
+     * Sample every Redis server Horizon uses and keep the sample as the latest.
+     *
+     * @return array
+     */
+    public function sample()
+    {
+        $started = hrtime(true);
+
+        $snapshot = [
+            'sampled_at' => CarbonImmutable::now()->getTimestamp(),
+            'connections' => array_map(fn ($server) => $this->sampleServer($server), $this->connections->all()),
+        ];
+
+        $snapshot['duration_ms'] = round((hrtime(true) - $started) / 1e6, 1);
+
+        $this->insights->record($snapshot);
+
+        return $snapshot;
+    }
+
+    /**
+     * Sample the INFO of the given server.
+     *
+     * @param  array  $server
+     * @return array
+     */
+    protected function sampleServer(array $server)
+    {
+        $nodes = (new RedisClient($this->redis->connection($server['redis'])))->info();
+
+        return Arr::except($server, 'redis') + [
+            'available' => true,
+            'unavailable' => null,
+            'nodes' => count($nodes),
+            'info' => RedisInfo::parse($nodes[0] ?? null),
+        ];
+    }
+}
