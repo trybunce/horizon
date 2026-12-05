@@ -27,6 +27,7 @@ Metric names start with `HORIZON_PROMETHEUS_PREFIX` (`horizon`) and an underscor
 - queue state: `queue_length`, `queue_oldest_pending_seconds`, `queue_processes`, `queue_paused`, `queue_time_to_clear_seconds`
 - supervisors and masters: `supervisor_processes`, `supervisor_memory_bytes`, `supervisor_memory_limit_bytes`, `master_supervisor_memory_bytes`, `master_supervisor_paused`, and with insights `worker_restarts_total` by `reason`
 - `jobs` by `status`, `recent_jobs`, `recent_failed_jobs`, `up` and `scrape_duration_seconds`
+- with Redis insight, per Redis server (`connection` label): `redis_used_memory_bytes`, `redis_maxmemory_bytes` and `redis_evicted_keys_total`; with payload sizes, `job_payload_bytes_max` per `job_class` over the trends window
 
 The `*_total` counters come from the running totals, so they only reset when `horizon:clear-metrics` runs.
 
