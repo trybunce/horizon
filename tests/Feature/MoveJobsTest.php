@@ -171,6 +171,48 @@ class MoveJobsTest extends IntegrationTest
         $this->assertSame(1, Redis::connection()->llen('queues:low:notify'));
     }
 
+    public function test_delayed_jobs_are_copied_then_removed_one_by_one_on_a_cluster()
+    {
+        $later = Queue::later(300, new Jobs\BasicJob);
+        $soon = Queue::later(60, new Jobs\BasicJob);
+
+        $scores = $this->delayed('default');
+
+        $commands = $this->commandsRun(function () use (&$moved) {
+            $moved = $this->clusteredQueue()->moveDelayed('default', 'low', 1);
+        });
+
+        $this->assertNotContains('eval', $commands);
+        $this->assertSame([$soon], $this->ids($moved));
+        $this->assertSame([$later], $this->ids(array_keys($this->delayed('default'))));
+        $this->assertEquals(array_slice($scores, 0, 1, true), $this->delayed('low'));
+    }
+
+    public function test_delayed_jobs_are_moved_onto_a_queue_of_another_connection()
+    {
+        $this->requireSecondaryConnection();
+
+        $id = Queue::later(60, new Jobs\BasicJob);
+
+        $scores = $this->delayed('default');
+
+        $moved = Queue::connection('redis')->moveDelayed('default', 'low', array_keys($scores), Queue::connection('secondary'));
+
+        $this->assertSame([$id], $this->ids($moved));
+        $this->assertSame([], $this->delayed('default'));
+        $this->assertEquals($scores, Redis::connection('secondary')->zrange('queues:low:delayed', 0, -1, ['withscores' => true]));
+    }
+
+    public function test_delayed_payloads_that_are_no_longer_delayed_are_not_copied()
+    {
+        $commands = $this->commandsRun(function () {
+            $this->assertSame([], $this->clusteredQueue()->moveDelayed('default', 'low', ['missing']));
+        });
+
+        $this->assertSame(['zscore'], $commands);
+        $this->assertSame([], $this->delayed('low'));
+    }
+
     /**
      * Get the names of the Redis commands the given callback runs on the default connection.
      *

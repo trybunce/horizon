@@ -229,14 +229,16 @@ class RedisQueue extends BaseQueue
      * Move delayed jobs from one queue to another, keeping the time they become available.
      *
      * Given a number, up to that many jobs are moved, soonest available first. Given raw payloads,
-     * each payload that is still delayed on the queue is moved, in the given order.
+     * each payload that is still delayed on the queue is moved, in the given order. The target
+     * queue may be on another queue connection.
      *
      * @param  string|null  $from
      * @param  string|null  $to
      * @param  int|array<int, string>  $jobs
+     * @param  \Laravel\Horizon\RedisQueue|null  $target
      * @return array<int, string>  The raw payloads of the moved jobs
      */
-    public function moveDelayed($from, $to, $jobs)
+    public function moveDelayed($from, $to, $jobs, ?RedisQueue $target = null)
     {
         [$limit, $payloads] = $this->moveSelection($jobs);
 
@@ -244,9 +246,57 @@ class RedisQueue extends BaseQueue
             return [];
         }
 
+        $target ??= $this;
+
+        if (! $this->movesAtomicallyTo($target)) {
+            return $this->copyDelayed($from, $to, $payloads, $limit, $target);
+        }
+
         return $this->getConnection()->eval(
             LuaScripts::moveDelayed(), 2, $this->queueKey($from).':delayed', $this->queueKey($to).':delayed', $limit, ...$payloads
         ) ?: [];
+    }
+
+    /**
+     * Copy delayed jobs onto the target queue with the same run time, then remove each from the source queue.
+     *
+     * Like ready jobs, a copy that is no longer needed because the job left the source queue meanwhile is removed.
+     *
+     * @param  string|null  $from
+     * @param  string|null  $to
+     * @param  array<int, string>  $payloads
+     * @param  int  $limit
+     * @param  \Laravel\Horizon\RedisQueue  $target
+     * @return array<int, string>
+     */
+    protected function copyDelayed($from, $to, array $payloads, $limit, RedisQueue $target)
+    {
+        $source = $this->queueKey($from).':delayed';
+        $destination = $target->queueKey($to).':delayed';
+
+        $scores = empty($payloads)
+            ? ($this->getConnection()->zrange($source, 0, $limit - 1, ['withscores' => true]) ?: [])
+            : array_combine($payloads, array_map(fn ($payload) => $this->getConnection()->zscore($source, $payload), $payloads));
+
+        $moved = [];
+
+        foreach ($scores as $payload => $score) {
+            if (! is_numeric($score)) {
+                continue;
+            }
+
+            $payload = (string) $payload;
+
+            $target->getConnection()->zadd($destination, $score, $payload);
+
+            if ($this->getConnection()->zrem($source, $payload) > 0) {
+                $moved[] = $payload;
+            } else {
+                $target->getConnection()->zrem($destination, $payload);
+            }
+        }
+
+        return $moved;
     }
 
     /**
