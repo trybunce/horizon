@@ -351,6 +351,7 @@ return [
     |
     | The keyspace sample scans up to "max_keys" of Horizon's keys and asks
     | Redis how many bytes each takes, to show what Horizon's memory holds.
+    | It stops early once it took "time_budget_ms" (checked between scans).
     |
     */
 
@@ -359,6 +360,7 @@ return [
         'interval' => 300,
         'keyspace_sample' => true,
         'max_keys' => 2000,
+        'time_budget_ms' => 500,
     ],
 
     /*

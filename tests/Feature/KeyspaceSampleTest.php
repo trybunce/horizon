@@ -83,6 +83,29 @@ class KeyspaceSampleTest extends IntegrationTest
         $this->assertSame(3, $sample['sampled_keys']);
     }
 
+    public function test_the_sample_stops_once_the_time_budget_is_spent()
+    {
+        Redis::connection('horizon')->pipeline(function ($pipe) {
+            foreach (range(1, 3000) as $index) {
+                $pipe->set('measured_'.$index, 'x');
+            }
+        });
+
+        config(['horizon.redis_insight.time_budget_ms' => 0]);
+
+        $partial = resolve(KeyspaceSampler::class)->sample();
+
+        config(['horizon.redis_insight.time_budget_ms' => 60000, 'horizon.redis_insight.max_keys' => 5000]);
+
+        $full = resolve(KeyspaceSampler::class)->sample();
+
+        $this->assertFalse($partial['complete']);
+        $this->assertGreaterThan(0, $partial['sampled_keys']);
+        $this->assertLessThan(3000, $partial['sampled_keys']);
+        $this->assertTrue($full['complete']);
+        $this->assertSame(3000, $full['sampled_keys']);
+    }
+
     public function test_the_keyspace_sample_is_kept_with_the_servers()
     {
         Queue::push(new Jobs\BasicJob);

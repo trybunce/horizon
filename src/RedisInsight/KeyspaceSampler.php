@@ -42,8 +42,9 @@ class KeyspaceSampler
     /**
      * Sample the keys under Horizon's prefix and the bytes they take, by family.
      *
-     * The keys are scanned up to the configured number of keys. The sample is complete when
-     * the scan went through every key without reaching that limit.
+     * The keys are scanned up to the configured number of keys, or until the time budget is
+     * spent, which is checked after each batch of keys. The sample is complete when the scan
+     * went through every key without reaching either limit.
      *
      * @return array{available: bool, unavailable: string|null, complete: bool, sampled_keys: int, sampled_bytes: int|null, duration_ms: float, families: array<int, array{family: string, label: string, keys: int, bytes: int|null}>}
      */
@@ -52,6 +53,8 @@ class KeyspaceSampler
         $started = hrtime(true);
 
         $maxKeys = max(1, (int) config('horizon.redis_insight.max_keys', 2000));
+
+        $deadline = $started + max(0, (int) config('horizon.redis_insight.time_budget_ms', 500)) * 1e6;
 
         $families = [];
         $seen = [];
@@ -83,7 +86,7 @@ class KeyspaceSampler
                 }
 
                 $complete = $cursor === '0' && count($kept) === count($keys);
-            } while ($cursor !== '0' && count($seen) < $maxKeys);
+            } while ($cursor !== '0' && count($seen) < $maxKeys && hrtime(true) < $deadline);
         } catch (Throwable $e) {
             return $this->unavailable(Failure::describe('SCAN', $e), $started);
         }
