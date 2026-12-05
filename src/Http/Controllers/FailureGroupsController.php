@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Laravel\Horizon\Contracts\FailureGroupRepository;
 
 class FailureGroupsController extends Controller
@@ -41,7 +42,7 @@ class FailureGroupsController extends Controller
     }
 
     /**
-     * Get a page of the failure groups, the most recently seen first.
+     * Get a page of the failure groups, the most recently seen or the most failed first.
      *
      * @param  \Illuminate\Http\Request  $request
      * @return array
@@ -50,9 +51,12 @@ class FailureGroupsController extends Controller
     {
         $validated = $request->validate([
             'cursor' => ['nullable', 'integer', 'min:-1'],
+            'sort' => ['nullable', Rule::in(['last_seen', 'count'])],
         ]);
 
-        $groups = $this->groups->paginate($validated['cursor'] ?? null, static::PER_PAGE + 1);
+        $groups = $this->groups->paginate(
+            $validated['cursor'] ?? null, static::PER_PAGE + 1, $validated['sort'] ?? 'last_seen'
+        );
 
         $page = $groups->take(static::PER_PAGE)->values();
 

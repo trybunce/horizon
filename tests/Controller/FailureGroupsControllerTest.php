@@ -69,6 +69,21 @@ class FailureGroupsControllerTest extends ControllerTest
         $this->assertNull($second->json('next_cursor'));
     }
 
+    public function test_groups_can_be_sorted_by_count()
+    {
+        $twice = $this->recordFailure('Card declined', 'job-1');
+        $this->recordFailure('Card declined', 'job-2');
+        $this->travel(1)->minute();
+        $once = $this->recordFailure('Timed out', 'job-3');
+
+        $response = $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?sort=count')->assertOk();
+
+        $this->assertSame([$twice->hash, $once->hash], array_column($response->json('groups'), 'fingerprint'));
+        $this->assertSame([2, 1], array_column($response->json('groups'), 'count'));
+
+        $this->actingAs(new Fakes\User)->getJson('/horizon/api/failure-groups?sort=job')->assertStatus(422);
+    }
+
     public function test_the_api_is_not_found_when_failure_groups_are_disabled()
     {
         config(['horizon.failure_groups.enabled' => false]);

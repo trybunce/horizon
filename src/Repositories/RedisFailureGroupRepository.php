@@ -94,6 +94,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             }
 
             $pipe->zadd('failure_groups', $now->getTimestamp(), $fingerprint->hash);
+            $pipe->zincrby('failure_groups:count', 1, $fingerprint->hash);
             $pipe->zrem('failure_groups:resolved', $fingerprint->hash);
 
             // The failed job was just stored with the same expiration, which is set again in case it was not...
@@ -135,22 +136,24 @@ class RedisFailureGroupRepository implements FailureGroupRepository
     }
 
     /**
-     * Get a page of groups, the most recently seen first, after the given index.
+     * Get a page of groups after the given index, the most recently seen or the most failed first.
      *
      * Each group has the index it was found at, which the next page starts after.
      *
      * @param  int|null  $afterIndex
      * @param  int  $limit
+     * @param  string  $sort  "last_seen" or "count"
      * @return \Illuminate\Support\Collection
      */
-    public function paginate($afterIndex = null, $limit = 50)
+    public function paginate($afterIndex = null, $limit = 50, $sort = 'last_seen')
     {
         $index = max(-1, (int) ($afterIndex ?? -1)) + 1;
         $limit = max(1, (int) $limit);
+        $key = $sort === 'count' ? 'failure_groups:count' : 'failure_groups';
         $groups = [];
 
         while (count($groups) < $limit &&
-            ! empty($fingerprints = $this->connection()->zrevrange('failure_groups', $index, $index + $limit - 1) ?: [])) {
+            ! empty($fingerprints = $this->connection()->zrevrange($key, $index, $index + $limit - 1) ?: [])) {
             foreach ($this->findMany($fingerprints) as $group) {
                 // Groups that expired before they were trimmed are skipped...
                 if ($group) {
@@ -336,6 +339,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
                 }
 
                 $pipe->zrem('failure_groups', $fingerprint);
+                $pipe->zrem('failure_groups:count', $fingerprint);
                 $pipe->zrem('failure_groups:resolved', $fingerprint);
             }
         });

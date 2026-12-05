@@ -254,6 +254,7 @@ class FailureGroupsTest extends IntegrationTest
         }
 
         $this->assertSame([$this->fingerprint('Second')->hash, $this->fingerprint('Fourth')->hash], Redis::connection('horizon')->zrange('failure_groups', 0, -1));
+        $this->assertEqualsCanonicalizing([$this->fingerprint('Second')->hash, $this->fingerprint('Fourth')->hash], Redis::connection('horizon')->zrange('failure_groups:count', 0, -1));
         $this->assertNull($groups->find($this->fingerprint('Third')->hash));
         $this->assertSame(1, Redis::connection('horizon')->exists('job-Third'));
 
