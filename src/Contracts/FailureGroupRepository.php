@@ -12,7 +12,7 @@ interface FailureGroupRepository
      * @param  \Laravel\Horizon\FailureFingerprint  $fingerprint
      * @param  string  $id
      * @param  string  $queue
-     * @return string "new" when the failure started the group, otherwise "seen"
+     * @return string "new" when the failure started the group, "regressed" when it reopened it, otherwise "seen"
      */
     public function record(FailureFingerprint $fingerprint, $id, $queue);
 

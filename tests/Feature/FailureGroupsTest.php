@@ -103,6 +103,41 @@ class FailureGroupsTest extends IntegrationTest
         ], $records[0]['context']);
     }
 
+    public function test_a_resolved_group_that_fails_again_is_reopened_as_a_regression_and_logged()
+    {
+        $this->failJob(new Jobs\DeclinedChargeJob(1));
+
+        $fingerprint = Redis::connection('horizon')->zrange('failure_groups', 0, -1)[0];
+
+        app(FailureGroupRepository::class)->resolve($fingerprint);
+        $this->travel(5)->minutes();
+        $id = $this->failJob(new Jobs\DeclinedChargeJob(2));
+
+        $group = app(FailureGroupRepository::class)->find($fingerprint);
+
+        $this->assertSame('open', $group->state);
+        $this->assertTrue($group->regressed);
+        $this->assertSame(static::NOW + 300, $group->regressed_at);
+        $this->assertSame(0, Redis::connection('horizon')->zcard('failure_groups:resolved'));
+
+        $record = $this->recordFor('failure_group.regressed');
+
+        $this->assertSame('warning', $record['level']);
+        $this->assertSame("[job:{$id}] reopened the resolved failure group [{$fingerprint}] (RuntimeException)", $record['message']);
+        $this->assertSame($fingerprint, $record['context']['fingerprint']);
+
+        $this->failJob(new Jobs\DeclinedChargeJob(3));
+
+        $this->assertCount(1, collect($this->records())->where('event', 'failure_group.regressed'));
+
+        app(FailureGroupRepository::class)->resolve($fingerprint);
+
+        $group = app(FailureGroupRepository::class)->find($fingerprint);
+
+        $this->assertFalse($group->regressed);
+        $this->assertNull($group->regressed_at);
+    }
+
     public function test_jobs_that_fail_differently_are_grouped_apart()
     {
         $this->failJob(new Jobs\DeclinedChargeJob(1));

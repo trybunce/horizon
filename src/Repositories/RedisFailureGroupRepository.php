@@ -57,6 +57,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
      * expire when no job failed in it for the failed job retention, as the jobs are gone by then.
      * The failed job keeps its fingerprint and its exception's class and message. When a new group
      * takes the number of groups beyond the limit, the least recently seen groups are dropped.
+     * A resolved group that fails again is open once more and marked as regressed.
      *
      * @param  \Laravel\Horizon\FailureFingerprint  $fingerprint
      * @param  string  $id
@@ -69,6 +70,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
         $now = CarbonImmutable::now();
 
         $results = $this->pipeline(function ($pipe) use ($fingerprint, $id, $queue, $key, $now) {
+            $pipe->hget($key, 'state');
             $pipe->hsetnx($key, 'first_seen', $now->getTimestamp());
 
             $pipe->hmset($key, [
@@ -92,6 +94,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             }
 
             $pipe->zadd('failure_groups', $now->getTimestamp(), $fingerprint->hash);
+            $pipe->zrem('failure_groups:resolved', $fingerprint->hash);
 
             // The failed job was just stored with the same expiration, which is set again in case it was not...
             $pipe->hmset($id, [
@@ -105,13 +108,19 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             $pipe->zcard('failure_groups');
         });
 
-        if (! $this->wasSet($results[0])) {
+        if ($this->wasSet($results[1])) {
+            $this->dropBeyondLimit((int) end($results));
+
+            return 'new';
+        }
+
+        if ($results[0] !== 'resolved') {
             return 'seen';
         }
 
-        $this->dropBeyondLimit((int) end($results));
+        $this->connection()->hmset($key, ['regressed' => 1, 'regressed_at' => $now->getTimestamp()]);
 
-        return 'new';
+        return 'regressed';
     }
 
     /**
@@ -145,6 +154,8 @@ class RedisFailureGroupRepository implements FailureGroupRepository
                 'resolved_at' => CarbonImmutable::now()->getTimestamp(),
                 'regressed' => 0,
             ]);
+
+            $pipe->hdel($key, 'regressed_at');
 
             // Set the expiration again, in case the group expired since it was read...
             $pipe->expire($key, $this->remainingRetention($group));
@@ -352,6 +363,7 @@ class RedisFailureGroupRepository implements FailureGroupRepository
             'state' => $attributes['state'] ?? 'open',
             'resolved_at' => isset($attributes['resolved_at']) ? (int) $attributes['resolved_at'] : null,
             'regressed' => (bool) ($attributes['regressed'] ?? false),
+            'regressed_at' => isset($attributes['regressed_at']) ? (int) $attributes['regressed_at'] : null,
         ];
     }
 

@@ -38,7 +38,7 @@ class RecordFailureGroup
     }
 
     /**
-     * Add the failed job to the group of jobs that failed the same way, logging a new group.
+     * Add the failed job to the group of jobs that failed the same way, logging a new or reopened group.
      *
      * A problem grouping the failure is reported but never stops the failure from being handled.
      *
@@ -58,6 +58,8 @@ class RecordFailureGroup
 
             if ($outcome === 'new') {
                 $this->log($event, $fingerprint, 'failure_group.new', 'started the new failure group');
+            } elseif ($outcome === 'regressed') {
+                $this->log($event, $fingerprint, 'failure_group.regressed', 'reopened the resolved failure group');
             }
         });
     }
