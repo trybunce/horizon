@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Tests\Controller;
 
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\HorizonCommandQueue;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
@@ -31,6 +32,56 @@ class StopJobControllerTest extends ControllerTest
         $this->assertSame(['id' => $id, 'pid' => getmypid(), 'host' => MasterSupervisor::basename()], $commands[0]->options);
         $this->assertSame([], resolve(HorizonCommandQueue::class)->pending(MasterSupervisor::commandQueueFor($remote)));
         $this->assertTrue(resolve(JobRepository::class)->wasStopped($id));
+    }
+
+    public function test_jobs_whose_host_has_no_running_master_are_not_stopped()
+    {
+        $id = Queue::push(new BasicJob);
+
+        Queue::connection('redis')->pop('default');
+
+        $this->registerMaster($remote = 'another-host-efgh');
+
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/jobs/stop/'.$id)
+            ->assertStatus(409)
+            ->assertExactJson(['message' => 'The worker running this job is no longer running.', 'stale' => true]);
+
+        $this->assertSame([], resolve(HorizonCommandQueue::class)->pending(MasterSupervisor::commandQueueFor($remote)));
+        $this->assertFalse(resolve(JobRepository::class)->wasStopped($id));
+    }
+
+    public function test_stale_jobs_are_not_stopped()
+    {
+        $id = Queue::push(new BasicJob);
+
+        $job = Queue::connection('redis')->pop('default');
+
+        // The reservation expired and was put back without Horizon noticing...
+        Redis::connection()->zrem('queues:default:reserved', $job->getReservedJob());
+
+        $this->registerMaster($local = MasterSupervisor::basename().'-abcd');
+
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/jobs/stop/'.$id)
+            ->assertStatus(409)
+            ->assertJson(['stale' => true]);
+
+        $this->assertSame([], resolve(HorizonCommandQueue::class)->pending(MasterSupervisor::commandQueueFor($local)));
+        $this->assertFalse(resolve(JobRepository::class)->wasStopped($id));
+    }
+
+    public function test_jobs_reserved_for_longer_than_their_connection_allows_are_not_stopped()
+    {
+        $id = Queue::push(new BasicJob);
+
+        Queue::connection('redis')->pop('default');
+
+        $this->registerMaster(MasterSupervisor::basename().'-abcd');
+
+        $this->travel(10)->minutes();
+
+        $this->actingAs(new Fakes\User)->postJson('/horizon/api/jobs/stop/'.$id)->assertStatus(409);
+
+        $this->assertFalse(resolve(JobRepository::class)->wasStopped($id));
     }
 
     public function test_only_running_jobs_can_be_stopped()
