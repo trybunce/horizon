@@ -616,6 +616,42 @@ LUA;
     }
 
     /**
+     * Get the Lua script for marking stale jobs in progress as pending.
+     *
+     * A job is only changed while it is still reserved since the given time, so a job that finished
+     * or was reserved again since it was found to be stale is left alone.
+     *
+     * KEYS[1] - The reserved jobs sorted set
+     * KEYS[2...] - The job record hashes
+     * ARGV[1] - The current timestamp
+     * ARGV[2...] - The job IDs, then the times the jobs were reserved, in the order of the job record hashes
+     *
+     * @return string
+     */
+    public static function clearStaleReservations()
+    {
+        return <<<'LUA'
+            local count = #KEYS - 1
+            local cleared = 0
+
+            for i = 1, count do
+                local key = KEYS[i + 1]
+
+                if redis.call('hget', key, 'status') == 'reserved'
+                    and redis.call('hget', key, 'reserved_at') == ARGV[i + 1 + count] then
+                    redis.call('zrem', KEYS[1], ARGV[i + 1])
+                    redis.call('hmset', key, 'status', 'pending', 'updated_at', ARGV[1])
+                    redis.call('hdel', key, 'pid', 'host')
+
+                    cleared = cleared + 1
+                end
+            end
+
+            return cleared
+LUA;
+    }
+
+    /**
      * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
      *
      * KEYS[1] - The lock index sorted set, scored by expiry

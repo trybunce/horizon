@@ -79,6 +79,24 @@ class ReservedJobsControllerTest extends ControllerTest
         $this->assertTrue($response->json('jobs.0.stale'));
     }
 
+    public function test_stale_jobs_can_be_cleared()
+    {
+        $live = Queue::push(new BasicJob);
+        Queue::connection('redis')->pop('default');
+
+        $this->reserve(2, 'default', 'App\Jobs\SendEmail');
+
+        $this->actingAs(new Fakes\User)->deleteJson('/horizon/api/jobs/reserved/stale')
+            ->assertOk()
+            ->assertExactJson(['cleared' => 1]);
+
+        $this->assertSame([$live], array_column(
+            $this->actingAs(new Fakes\User)->getJson('/horizon/api/jobs/reserved')->json('jobs'), 'id'
+        ));
+        $this->assertSame('pending', Redis::connection('horizon')->hget('2', 'status'));
+        $this->assertSame('reserved', Redis::connection('horizon')->hget($live, 'status'));
+    }
+
     /**
      * Store a reserved job.
      *

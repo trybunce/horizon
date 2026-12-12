@@ -945,6 +945,43 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Remove the given stale jobs from the jobs in progress and mark them as pending.
+     *
+     * Only Horizon's own records are changed. A job that finished or was reserved again since it
+     * was found to be stale is left alone.
+     *
+     * @param  iterable<int, object>  $jobs  The job records, with the time they were reserved
+     * @return int
+     */
+    public function clearReserved($jobs)
+    {
+        $jobs = collect($jobs)
+            ->filter(fn ($job) => is_string($job->id ?? null) && $job->id !== '' && is_string($job->reserved_at ?? null))
+            ->unique('id')
+            ->values();
+
+        $cleared = 0;
+
+        foreach ($jobs->chunk(100) as $chunk) {
+            $ids = $chunk->pluck('id')->values()->all();
+
+            $cleared += (int) $this->connection()->eval(
+                LuaScripts::clearStaleReservations(),
+                count($ids) + 1,
+                'reserved_jobs',
+                ...$ids,
+                ...[
+                    str_replace(',', '.', microtime(true)),
+                    ...$ids,
+                    ...$chunk->pluck('reserved_at')->values()->all(),
+                ]
+            );
+        }
+
+        return $cleared;
+    }
+
+    /**
      * Point the records of the given jobs at the queue they were moved to.
      *
      * Like a push, the move is noted for the checks that look for queues no supervisor works.

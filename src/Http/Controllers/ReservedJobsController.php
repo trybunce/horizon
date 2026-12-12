@@ -58,6 +58,17 @@ class ReservedJobsController extends Controller
     }
 
     /**
+     * Remove the stale jobs from the jobs in progress.
+     *
+     * @param  \Laravel\Horizon\StaleReservedJobs  $stale
+     * @return array
+     */
+    public function destroyStale(StaleReservedJobs $stale)
+    {
+        return ['cleared' => $stale->clear()];
+    }
+
+    /**
      * Decode the given job.
      *
      * @param  object  $job

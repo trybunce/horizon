@@ -226,6 +226,7 @@ class HorizonServiceProvider extends ServiceProvider
                 Console\CheckCommand::class,
                 Console\ClearCommand::class,
                 Console\ClearMetricsCommand::class,
+                Console\ClearStaleReservedCommand::class,
                 Console\ContinueCommand::class,
                 Console\ContinueSupervisorCommand::class,
                 Console\FailuresCommand::class,
