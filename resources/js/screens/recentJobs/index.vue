@@ -25,6 +25,7 @@
                 busyJobs: [],
                 stoppingJobs: [],
                 emptying: false,
+                clearingStale: false,
             };
         },
 
@@ -110,6 +111,14 @@
              */
             hasActions() {
                 return ['reserved', 'pending', 'scheduled', 'retries'].includes(this.type);
+            },
+
+
+            /**
+             * Determine if any of the listed jobs in progress are stale.
+             */
+            hasStaleJobs() {
+                return this.type === 'reserved' && this.jobs.some(job => job.stale);
             },
 
 
@@ -354,20 +363,53 @@
              */
             stopJob(job) {
                 this.confirmAction('Are you sure you want to stop this job? Its worker will be killed and the job will be marked as failed.', () => {
-                    this.runJobAction(job, () => this.$http.post(Horizon.basePath + '/api/jobs/stop/' + encodeURIComponent(job.id)), () => this.stoppingJobs.push(job.id));
+                    this.runJobAction(job, () => this.$http.post(Horizon.basePath + '/api/jobs/stop/' + encodeURIComponent(job.id)), () => this.stoppingJobs.push(job.id), error => {
+                        if (error.response?.data?.stale) {
+                            this.jobs = this.jobs.map(entry => entry.id === job.id ? { ...entry, stale: true } : entry);
+                        }
+                    });
                 });
             },
 
 
             /**
-             * Send the given request for the given job and run the callback when it succeeds.
+             * Remove the stale jobs from the jobs in progress.
              */
-            runJobAction(job, request, succeeded) {
+            clearStaleJobs() {
+                this.confirmAction('Are you sure you want to clear the stale jobs? They will be removed from the jobs in progress, without changing their queues.', () => {
+                    this.clearingStale = true;
+
+                    this.$http.delete(Horizon.basePath + '/api/jobs/reserved/stale')
+                        .then(response => {
+                            this.showAlert('success', 'Cleared ' + response.data.cleared + (response.data.cleared === 1 ? ' stale job.' : ' stale jobs.'));
+
+                            this.resetPagination();
+
+                            this.loadJobs();
+                        })
+                        .catch(error => this.showRequestError(error))
+                        .finally(() => {
+                            this.clearingStale = false;
+                        });
+                });
+            },
+
+
+            /**
+             * Send the given request for the given job and run the callback when it succeeds or fails.
+             */
+            runJobAction(job, request, succeeded, failed = null) {
                 this.busyJobs.push(job.id);
 
                 request()
                     .then(() => succeeded())
-                    .catch(error => this.showRequestError(error))
+                    .catch(error => {
+                        this.showRequestError(error);
+
+                        if (failed) {
+                            failed(error);
+                        }
+                    })
                     .finally(() => {
                         this.busyJobs = this.busyJobs.filter(id => id !== job.id);
                     });
@@ -451,6 +493,10 @@
                 <h2 class="h6 m-0" v-else>Jobs</h2>
 
                 <div class="d-flex align-items-center">
+                    <button v-if="hasStaleJobs" class="btn btn-warning btn-sm text-nowrap" :class="queue ? 'me-2' : 'me-3'" :disabled="clearingStale" @click="clearStaleJobs">
+                        Clear stale
+                    </button>
+
                     <button v-if="queue" class="btn btn-secondary btn-sm me-2 text-nowrap" @click="openMoveJobs">
                         Move Jobs
                     </button>
