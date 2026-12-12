@@ -35,6 +35,13 @@ class JobsMigrated
     public $from;
 
     /**
+     * The time the jobs were migrated, taken just before they were moved.
+     *
+     * @var float|null
+     */
+    public $migratedAt;
+
+    /**
      * Create a new event instance.
      *
      * @param  array  $payloads
@@ -82,6 +89,19 @@ class JobsMigrated
     public function from($from)
     {
         $this->from = $from;
+
+        return $this;
+    }
+
+    /**
+     * Set the time the jobs were migrated.
+     *
+     * @param  float  $migratedAt
+     * @return $this
+     */
+    public function at($migratedAt)
+    {
+        $this->migratedAt = $migratedAt;
 
         return $this;
     }

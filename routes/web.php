@@ -84,6 +84,7 @@ Route::prefix('api')->group(function () {
     // Job Routes...
     Route::get('/jobs/pending', 'PendingJobsController@index')->name('horizon.pending-jobs.index');
     Route::get('/jobs/reserved', 'ReservedJobsController@index')->name('horizon.reserved-jobs.index');
+    Route::delete('/jobs/reserved/stale', 'ReservedJobsController@destroyStale')->name('horizon.reserved-jobs.destroy-stale');
     Route::get('/jobs/delayed', 'DelayedJobsController@index')->name('horizon.delayed-jobs.index');
     Route::get('/jobs/queues/{queue}', 'QueueJobsController@index')->name('horizon.queue-jobs.index');
     Route::get('/jobs/completed', 'CompletedJobsController@index')->name('horizon.completed-jobs.index');

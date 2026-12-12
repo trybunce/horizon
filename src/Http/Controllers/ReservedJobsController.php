@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Http\Controllers;
 use Illuminate\Http\Request;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\ListsJobsByState;
+use Laravel\Horizon\StaleReservedJobs;
 
 class ReservedJobsController extends Controller
 {
@@ -31,10 +32,13 @@ class ReservedJobsController extends Controller
     /**
      * Get the jobs that are currently being processed.
      *
+     * Each job is marked as stale when its worker no longer appears to be running it.
+     *
      * @param  \Illuminate\Http\Request  $request
+     * @param  \Laravel\Horizon\StaleReservedJobs  $stale
      * @return array
      */
-    public function index(Request $request)
+    public function index(Request $request, StaleReservedJobs $stale)
     {
         if (! $this->jobs instanceof ListsJobsByState) {
             return ['jobs' => [], 'total' => null];
@@ -42,8 +46,8 @@ class ReservedJobsController extends Controller
 
         $filters = $this->jobFilters($request);
 
-        $jobs = $this->jobs
-            ->getReserved($request->query('starting_at', -1), $filters)
+        $jobs = $stale
+            ->mark($this->jobs->getReserved($request->query('starting_at', -1), $filters))
             ->map(fn ($job) => $this->decode($job))
             ->values();
 
@@ -51,6 +55,17 @@ class ReservedJobsController extends Controller
             'jobs' => $jobs,
             'total' => $filters ? null : $this->jobs->countReserved(),
         ];
+    }
+
+    /**
+     * Remove the stale jobs from the jobs in progress.
+     *
+     * @param  \Laravel\Horizon\StaleReservedJobs  $stale
+     * @return array
+     */
+    public function destroyStale(StaleReservedJobs $stale)
+    {
+        return ['cleared' => $stale->clear()];
     }
 
     /**

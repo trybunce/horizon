@@ -124,6 +124,98 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Get the number of seconds a reserved job may run before it is put back on its queue.
+     *
+     * @return int|null
+     */
+    public function retryAfter()
+    {
+        return $this->retryAfter;
+    }
+
+    /**
+     * Determine which of the given jobs are still in the reserved set of their queue.
+     *
+     * Each job is given as its queue, its exact reserved payload and its ID. A job is looked up by its
+     * payload, or by its ID when its payload is not known. The results keep the order of the jobs.
+     *
+     * @param  array<int, array{0: string|null, 1: string|null, 2: string|null}>  $jobs
+     * @return array<int, bool>
+     */
+    public function holdsReserved(array $jobs)
+    {
+        $jobs = array_values($jobs);
+
+        $lookups = array_filter($jobs, fn ($job) => is_string($job[1]) && $job[1] !== '');
+
+        $scores = $this->reservedScores($lookups);
+
+        $held = [];
+
+        foreach ($jobs as $index => [$queue, $payload, $id]) {
+            $held[$index] = array_key_exists($index, $lookups)
+                ? is_numeric($scores[$index] ?? null)
+                : $this->holdsReservedId($queue, (string) $id);
+        }
+
+        return $held;
+    }
+
+    /**
+     * Get the score of each of the given reserved payloads in the reserved set of its queue, keeping their keys.
+     *
+     * @param  array<int, array{0: string|null, 1: string}>  $jobs
+     * @return array<int, mixed>
+     */
+    protected function reservedScores(array $jobs)
+    {
+        if (empty($jobs)) {
+            return [];
+        }
+
+        // Redis Cluster does not pipeline commands for keys in different hash slots...
+        if ($this->usesRedisCluster()) {
+            return array_map(fn ($job) => $this->getConnection()->zscore($this->queueKey($job[0]).':reserved', $job[1]), $jobs);
+        }
+
+        $scores = $this->getConnection()->pipeline(function ($pipe) use ($jobs) {
+            foreach ($jobs as [$queue, $payload]) {
+                $pipe->zscore($this->queueKey($queue).':reserved', $payload);
+            }
+        });
+
+        return array_combine(array_keys($jobs), array_pad(array_values((array) $scores), count($jobs), null));
+    }
+
+    /**
+     * Determine if a job with the given ID is in the reserved set of the given queue.
+     *
+     * @param  string|null  $queue
+     * @param  string  $id
+     * @return bool
+     */
+    protected function holdsReservedId($queue, $id)
+    {
+        if ($id === '') {
+            return false;
+        }
+
+        $key = $this->queueKey($queue).':reserved';
+
+        for ($start = 0; ! empty($payloads = $this->getConnection()->zrange($key, $start, $start + 99)); $start += 100) {
+            foreach ($payloads as $payload) {
+                $decoded = json_decode($payload, true);
+
+                if (($decoded['uuid'] ?? $decoded['id'] ?? null) === $id) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Remove the given job payload from the queue if it is still pending or delayed.
      *
      * @param  string|null  $queue
@@ -709,8 +801,11 @@ class RedisQueue extends BaseQueue
     #[\Override]
     public function migrateExpiredJobs($from, $to)
     {
-        return tap(parent::migrateExpiredJobs($from, $to), function ($jobs) use ($from, $to) {
-            $this->event($to, (new JobsMigrated($jobs === false ? [] : $jobs))->from($from));
+        // Taken before the jobs are moved, so a reservation made after the move is newer...
+        $migratedAt = microtime(true);
+
+        return tap(parent::migrateExpiredJobs($from, $to), function ($jobs) use ($from, $to, $migratedAt) {
+            $this->event($to, (new JobsMigrated($jobs === false ? [] : $jobs))->from($from)->at($migratedAt));
         });
     }
 

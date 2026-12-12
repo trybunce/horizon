@@ -34,7 +34,11 @@
         </td>
 
         <td v-if="$route.params.type=='reserved'" class="table-fit text-end text-muted">
-            {{ duration(now - job.reserved_at) }}
+            <small v-if="job.stale" class="badge bg-warning text-dark badge-sm" title="The worker running this job is no longer running.">
+                Stale
+            </small>
+
+            <span v-else>{{ duration(now - job.reserved_at) }}</span>
         </td>
 
         <td v-if="$route.params.type!='reserved' && $route.params.type!='failed'" class="table-fit text-muted">
@@ -59,7 +63,7 @@
             <span>{{ job.completed_at ? (job.completed_at - job.reserved_at).toFixed(2)+'s' : '-' }}</span>
         </td>
 
-        <td v-if="canStop || canPerform || canReschedule || canDelete" class="table-fit text-end">
+        <td v-if="canStop || canPerform || canReschedule || canDelete || $route.params.type == 'reserved'" class="table-fit text-end">
             <span v-if="stopping" class="text-muted">Stopping...</span>
 
             <button v-else-if="canStop" class="btn btn-danger btn-sm" :disabled="busy" @click="$emit('stop', job)">
@@ -128,7 +132,7 @@
              * Determine if the job can be stopped.
              */
             canStop() {
-                return this.$route.params.type == 'reserved';
+                return this.$route.params.type == 'reserved' && !this.job.stale;
             },
 
 
