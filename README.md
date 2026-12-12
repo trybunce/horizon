@@ -107,6 +107,8 @@ From the dashboard you can:
 
 Deleting jobs, emptying a queue and `horizon:clear` also release the `ShouldBeUnique` locks of the removed jobs.
 
+If a worker dies mid-job (for example during a deploy or out of memory), its job can no longer report back. The In Progress tab marks such jobs **Stale** once Laravel no longer has them reserved, or once they have been reserved longer than the connection's `retry_after`. Stop is refused for them, and **Clear stale** (or `php artisan horizon:clear-stale-reserved --dry-run`) removes the entries. Laravel itself puts these jobs back on the queue when `retry_after` runs out.
+
 ### Job Arguments and Search
 
 Horizon stores the arguments of each job when it is dispatched and shows them in the job list and in an **Arguments** panel. The queued payload does not change.
