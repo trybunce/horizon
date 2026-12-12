@@ -33,6 +33,12 @@ class MarkJobsAsMigrated
      */
     public function handle(JobsMigrated $event)
     {
+        if (str_ends_with((string) $event->from, ':reserved') && method_exists($this->jobs, 'migratedFromReserved')) {
+            $this->jobs->migratedFromReserved($event->connectionName, $event->queue, $event->payloads, $event->migratedAt);
+
+            return;
+        }
+
         $this->jobs->migrated($event->connectionName, $event->queue, $event->payloads);
     }
 }

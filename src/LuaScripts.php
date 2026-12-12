@@ -576,6 +576,46 @@ LUA;
     }
 
     /**
+     * Get the Lua script for marking jobs whose expired reservation was put back on the queue as pending.
+     *
+     * A job is only changed while its record still describes the reservation that expired: it is
+     * reserved, with the payload that was put back, and was not reserved again after the move.
+     *
+     * KEYS[1] - The reserved jobs sorted set
+     * KEYS[2...] - The job record hashes
+     * ARGV[1] - The time the jobs were put back on the queue
+     * ARGV[2] - The current timestamp
+     * ARGV[3...] - The job IDs, then the reserved payloads that were put back, in the order of the job record hashes
+     *
+     * @return string
+     */
+    public static function clearExpiredReservations()
+    {
+        return <<<'LUA'
+            local count = #KEYS - 1
+            local cleared = 0
+
+            for i = 1, count do
+                local key = KEYS[i + 1]
+                local id = ARGV[i + 2]
+                local score = redis.call('zscore', KEYS[1], id)
+
+                if (not score or tonumber(score) <= tonumber(ARGV[1]))
+                    and redis.call('hget', key, 'status') == 'reserved'
+                    and redis.call('hget', key, 'payload') == ARGV[i + 2 + count] then
+                    redis.call('zrem', KEYS[1], id)
+                    redis.call('hmset', key, 'status', 'pending', 'updated_at', ARGV[2], 'delay', 0)
+                    redis.call('hdel', key, 'pid', 'host')
+
+                    cleared = cleared + 1
+                end
+            end
+
+            return cleared
+LUA;
+    }
+
+    /**
      * Get the Lua script for adding a lock to the lock index, dropping the locks that expire soonest when it is full.
      *
      * KEYS[1] - The lock index sorted set, scored by expiry

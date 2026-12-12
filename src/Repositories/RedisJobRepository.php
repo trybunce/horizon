@@ -907,6 +907,44 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Mark the given jobs, whose expired reservation was put back on the queue, as pending.
+     *
+     * A worker that dies while running a job never reports it as finished, so the job would stay
+     * in progress until it is trimmed. A job reserved again since it was put back is left alone.
+     *
+     * @param  string  $connection
+     * @param  string  $queue
+     * @param  \Illuminate\Support\Collection  $payloads
+     * @param  float|null  $migratedAt
+     * @return int
+     */
+    public function migratedFromReserved($connection, $queue, Collection $payloads, $migratedAt = null)
+    {
+        $payloads = $payloads->filter(fn ($payload) => is_string($payload->decoded['uuid'] ?? $payload->decoded['id'] ?? null))
+            ->unique(fn ($payload) => $payload->id())
+            ->values();
+
+        if ($payloads->isEmpty()) {
+            return 0;
+        }
+
+        $ids = $payloads->map(fn ($payload) => $payload->id())->all();
+
+        return (int) $this->connection()->eval(
+            LuaScripts::clearExpiredReservations(),
+            count($ids) + 1,
+            'reserved_jobs',
+            ...$ids,
+            ...[
+                str_replace(',', '.', (string) ($migratedAt ?? microtime(true))),
+                str_replace(',', '.', microtime(true)),
+                ...$ids,
+                ...$payloads->map(fn ($payload) => $payload->value)->all(),
+            ]
+        );
+    }
+
+    /**
      * Point the records of the given jobs at the queue they were moved to.
      *
      * Like a push, the move is noted for the checks that look for queues no supervisor works.
