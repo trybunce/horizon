@@ -208,14 +208,14 @@ The **Locks & Limits** screen (`/horizon/locks`) shows what holds jobs back with
 - debounced jobs (Laravel 13.6 or newer)
 - jobs released or dropped by rate limiters and throttles
 
-Release a lock from the screen, or release every stranded lock with:
+Release one lock from the screen, or select several and use **Release Selected**. The confirmation tells how many of them are still in use by a waiting or running job. To release every stranded lock, use **Release Stranded** or:
 
 ```bash
 php artisan horizon:release-stranded-locks --dry-run
 php artisan horizon:release-stranded-locks
 ```
 
-Every release is owner-checked, so a lock that a newer dispatch took is never released.
+Every release is owner-checked, so a lock that a newer dispatch took is never released. A selected lock that changed hands in the meantime is skipped.
 
 - `HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS` (default `true`): releases the lock of a `ShouldBeUniqueUntilProcessing` job that fails before it starts, for example when it is picked up after its `retryUntil()` deadline. Such failures get a clear `RetryWindowExpired` exception.
 - `HORIZON_LOCK_INSIGHTS` (default `true`): stores the data for the screen. `false` stores nothing.
