@@ -28,6 +28,7 @@
                 summary: { skipped: 0, held_back: 0, dropped: 0, throttled_exceptions: 0 },
                 onlyFlagged: false,
                 showRecentSkips: false,
+                selectedIds: [],
                 releasing: false,
             };
         },
@@ -105,6 +106,34 @@
 
 
             /**
+             * Release the selected locks after confirmation.
+             */
+            releaseSelected() {
+                const locks = this.selectedLocks.map(({ key, owner }) => ({ key, owner }));
+                const inUse = this.selectedLocks.filter(lock => lock.state === 'held').length;
+
+                const message = 'Are you sure you want to release ' + this.countLocks(locks.length) + '? New dispatches of the same jobs can then go through.'
+                    + (inUse ? ' ' + inUse + (inUse === 1 ? ' is' : ' are') + ' still in use by a waiting or running job, which could then run twice at the same time.' : '');
+
+                this.confirmAction(message, () => {
+                    this.releasing = true;
+
+                    this.$http.post(Horizon.basePath + '/api/locks/release', { locks })
+                        .then(response => {
+                            this.selectedIds = [];
+
+                            this.showAlert('success', 'Released ' + this.countLocks(response.data.released)
+                                + (response.data.skipped ? ', skipped ' + response.data.skipped + ' (no longer held by the same job).' : '.'));
+
+                            this.loadLocks();
+                        })
+                        .catch(error => this.showRequestError(error))
+                        .finally(() => this.releasing = false);
+                });
+            },
+
+
+            /**
              * Release the stranded locks after confirmation.
              */
             releaseStranded() {
@@ -120,6 +149,30 @@
                         .catch(error => this.showRequestError(error))
                         .finally(() => this.releasing = false);
                 });
+            },
+
+
+            /**
+             * Get an ID for the given lock that changes once another owner takes it.
+             */
+            lockId(lock) {
+                return lock.key + '|' + lock.owner;
+            },
+
+
+            /**
+             * Determine if the given lock can be released.
+             */
+            canRelease(lock) {
+                return lock.owner && lock.state !== 'foreign_owner';
+            },
+
+
+            /**
+             * Get the given number of locks in words.
+             */
+            countLocks(count) {
+                return count + (count === 1 ? ' lock' : ' locks');
             },
 
 
@@ -164,6 +217,36 @@
 
 
         computed: {
+            /**
+             * The listed locks that can be released.
+             */
+            releasableLocks() {
+                return this.locks.filter(lock => this.canRelease(lock));
+            },
+
+
+            /**
+             * The selected locks that are still listed with the owner they were selected with.
+             */
+            selectedLocks() {
+                return this.releasableLocks.filter(lock => this.selectedIds.includes(this.lockId(lock)));
+            },
+
+
+            /**
+             * Whether every listed lock that can be released is selected.
+             */
+            allSelected: {
+                get() {
+                    return this.releasableLocks.length > 0 && this.selectedLocks.length === this.releasableLocks.length;
+                },
+
+                set(selected) {
+                    this.selectedIds = selected ? this.releasableLocks.map(this.lockId) : [];
+                },
+            },
+
+
             /**
              * Determine if any stranded locks can be released.
              */
@@ -245,6 +328,10 @@
                         <label class="form-check-label" for="onlyFlaggedLocks">Only flagged</label>
                     </div>
 
+                    <button class="btn btn-outline-danger btn-sm me-2 text-nowrap" @click="releaseSelected" :disabled="releasing || !selectedLocks.length">
+                        Release Selected<span v-if="selectedLocks.length"> ({{ selectedLocks.length }})</span>
+                    </button>
+
                     <button class="btn btn-primary btn-sm" @click="releaseStranded" :disabled="releasing || !hasStrandedLocks">
                         Release Stranded
                     </button>
@@ -263,6 +350,9 @@
                 <table class="table table-hover mb-0">
                     <thead>
                     <tr>
+                        <th class="table-fit">
+                            <input type="checkbox" class="form-check-input" v-model="allSelected" :indeterminate="selectedLocks.length > 0 && !allSelected" :disabled="!releasableLocks.length" aria-label="Select all locks">
+                        </th>
                         <th>Job</th>
                         <th>State</th>
                         <th>Held For</th>
@@ -273,6 +363,9 @@
 
                     <tbody>
                     <tr v-for="lock in locks" :key="lock.key">
+                        <td class="table-fit">
+                            <input type="checkbox" class="form-check-input" :value="lockId(lock)" v-model="selectedIds" v-if="canRelease(lock)" :aria-label="'Select the lock of ' + (lock.job || lock.key)">
+                        </td>
                         <td class="wrap-cell">
                             <span :title="lock.job">{{ lock.job ? jobBaseName(lock.job) : lock.key }}</span>
                             <small class="ms-1 badge badge-secondary badge-sm">{{ lock.kind }}</small>
@@ -295,7 +388,7 @@
                         <td class="text-muted">{{ since(lock.held_since) }}</td>
                         <td class="text-muted">{{ lock.expires_at ? readableTimestamp(lock.expires_at) : 'Never' }}</td>
                         <td class="text-end">
-                            <button v-if="lock.owner && lock.state != 'foreign_owner'" class="btn btn-outline-danger btn-sm" @click="release(lock)">
+                            <button v-if="canRelease(lock)" class="btn btn-outline-danger btn-sm" @click="release(lock)">
                                 Release
                             </button>
                         </td>
