@@ -69,6 +69,46 @@ class LockReleaser
     }
 
     /**
+     * Release the lock of the given key, but only if it is in the index and the given owner still holds it.
+     *
+     * Returns "released", or the reason the lock was left alone.
+     *
+     * @param  string  $key
+     * @param  string  $owner
+     * @param  string  $source
+     * @param  mixed  $user
+     * @return string
+     */
+    public function releaseHeldBy($key, $owner, $source = 'dashboard', $user = null)
+    {
+        if (! $entry = $this->index->find($key)) {
+            return 'not_indexed';
+        }
+
+        if (! in_array($entry['kind'] ?? null, ['unique', 'overlap']) || empty($entry['owner'])) {
+            return 'not_releasable';
+        }
+
+        if (! CacheLocks::isDefaultStore($entry['store'] ?? null)) {
+            return 'other_store';
+        }
+
+        $holder = CacheLocks::owner(CacheLocks::store(), $entry['key']);
+
+        if ($holder === null) {
+            $this->index->forget($entry['key'], $entry['owner']);
+
+            return 'not_held';
+        }
+
+        if ($holder !== $owner) {
+            return 'other_owner';
+        }
+
+        return $this->release($entry, $holder, $source, $user) ? 'released' : 'not_held';
+    }
+
+    /**
      * Release the locks whose job is done or no longer stored by Horizon.
      *
      * Overlap locks younger than the "retry_after" of their connection are skipped, as their job may still run.
