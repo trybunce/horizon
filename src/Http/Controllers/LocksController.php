@@ -96,6 +96,30 @@ class LocksController extends Controller
     }
 
     /**
+     * Release the selected locks, skipping the ones that the given owners no longer hold.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \Laravel\Horizon\Locks\LockReleaser  $releaser
+     * @return array
+     */
+    public function releaseMany(Request $request, LockReleaser $releaser)
+    {
+        $locks = $request->validate([
+            'locks' => ['required', 'array', 'max:500'],
+            'locks.*.key' => ['required', 'string', 'max:1000'],
+            'locks.*.owner' => ['required', 'string', 'max:255'],
+        ])['locks'];
+
+        $user = $request->user()?->getAuthIdentifier();
+
+        $released = collect($locks)
+            ->filter(fn ($lock) => $releaser->releaseHeldBy($lock['key'], $lock['owner'], 'dashboard', $user) === 'released')
+            ->count();
+
+        return ['released' => $released, 'skipped' => count($locks) - $released];
+    }
+
+    /**
      * Release the locks whose job is done or no longer stored by Horizon.
      *
      * @param  \Illuminate\Http\Request  $request
