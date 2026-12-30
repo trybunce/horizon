@@ -22,6 +22,10 @@ Horizon does not enforce queue order when using `balance: auto` on a single supe
 
 Auto-balancing suits variable load, but if a queue should always have exactly N workers such as a video-processing queue limited to 2, set `balance: false` and `maxProcesses: 2`. Auto-balancing would scale it up during bursts, which may be undesirable.
 
+### Keep the supervisor `timeout` above the longest job
+
+A worker that is scaled down gets the supervisor's `timeout` in seconds to finish its job, then it is killed. A `timeout` of 0 means no time limit, so the worker finishes its job first. Prefer a real limit: with 0, a job that hangs blocks its worker until someone stops it, and a deploy does not wait for running jobs, because `horizon:terminate` waits no longer than the longest supervisor `timeout`.
+
 ### Set `balanceCooldown` to prevent rapid worker scaling under bursty load
 
 When using `balance: auto`, the supervisor can scale up and down rapidly under bursty load. Set `balanceCooldown` to the number of seconds between scaling decisions, typically 3 to 5, to smooth this out. `balanceMaxShift` limits how many processes are added or removed per cycle.
