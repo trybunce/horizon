@@ -136,6 +136,7 @@ trait EventMap
             Listeners\SampleInsights::class.'@master',
             Listeners\VerifyLockIndex::class,
             Listeners\SampleRedisInsight::class,
+            Listeners\ReleaseLostJobs::class,
         ],
 
         Events\SupervisorLooped::class => [

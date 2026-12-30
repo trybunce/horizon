@@ -248,6 +248,24 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Move the given reserved job payload back onto the queue right away, if it is still reserved.
+     *
+     * The payload of every attempt is different, so a job another worker picked up meanwhile stays with it.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @return bool
+     */
+    public function releaseReserved($queue, $payload)
+    {
+        $key = $this->queueKey($queue);
+
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::performNow(), 3, $key.':reserved', $key, $key.':notify', $payload
+        );
+    }
+
+    /**
      * Change the time the given delayed job payload becomes available, if it is still delayed.
      *
      * @param  string|null  $queue
