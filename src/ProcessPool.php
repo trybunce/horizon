@@ -267,10 +267,13 @@ class ProcessPool implements Countable
      */
     protected function stopTerminatingProcessesThatAreHanging()
     {
-        foreach ($this->terminatingProcesses as $process) {
-            $timeout = $this->options->timeout;
+        // Like for the workers, a timeout of zero means that jobs run without a time limit...
+        if (($timeout = (int) $this->options->timeout) < 1) {
+            return;
+        }
 
-            if ($process['terminatedAt']->addSeconds((int) $timeout)->lte(CarbonImmutable::now())) {
+        foreach ($this->terminatingProcesses as $process) {
+            if ($process['terminatedAt']->addSeconds($timeout)->lte(CarbonImmutable::now())) {
                 $process['process']->stop();
             }
         }
