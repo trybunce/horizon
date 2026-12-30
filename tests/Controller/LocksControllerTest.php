@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Locks\CacheLocks;
 use Laravel\Horizon\Locks\InsightRepository;
 use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\LockStats;
@@ -201,6 +202,74 @@ class LocksControllerTest extends ControllerTest
             ->assertExactJson(['released' => true]);
 
         $this->assertNotNull($this->recordFor('overlap_lock.released_from_dashboard'));
+    }
+
+    public function test_selected_locks_are_released_together()
+    {
+        $this->putOverlapLock('first', 'owner-1', Carbon::now()->getTimestamp());
+        $this->putOverlapLock('second', 'owner-2', Carbon::now()->getTimestamp());
+        $this->putOverlapLock('not-selected', 'owner-3', Carbon::now()->getTimestamp());
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/locks/release', ['locks' => [
+                ['key' => 'first', 'owner' => 'owner-1'],
+                ['key' => 'second', 'owner' => 'owner-2'],
+            ]])
+            ->assertOk()
+            ->assertExactJson(['released' => 2, 'skipped' => 0]);
+
+        $this->assertNull($this->currentOwner('first'));
+        $this->assertNull($this->currentOwner('second'));
+        $this->assertSame('owner-3', $this->currentOwner('not-selected'));
+
+        $this->assertNull(app(LockIndex::class)->find('first'));
+        $this->assertNull(app(LockIndex::class)->find('second'));
+
+        $this->assertSame(
+            [CacheLocks::hash('first'), CacheLocks::hash('second')],
+            collect($this->records())->where('event', 'overlap_lock.released_from_dashboard')->pluck('context.lock_hash')->all()
+        );
+    }
+
+    public function test_selected_locks_are_only_released_while_the_selected_owner_holds_them()
+    {
+        $this->putOverlapLock('held', 'owner', Carbon::now()->getTimestamp());
+
+        $this->putOverlapLock('expired', 'owner', Carbon::now()->getTimestamp());
+        Cache::lock('expired')->forceRelease();
+
+        $this->putOverlapLock('taken-over', 'newer-owner', Carbon::now()->getTimestamp());
+
+        Cache::lock('not-in-the-index', 0, 'owner')->get();
+
+        $this->actingAs(new Fakes\User)
+            ->postJson('/horizon/api/locks/release', ['locks' => [
+                ['key' => 'expired', 'owner' => 'owner'],
+                ['key' => 'taken-over', 'owner' => 'owner'],
+                ['key' => 'not-in-the-index', 'owner' => 'owner'],
+                ['key' => 'held', 'owner' => 'owner'],
+            ]])
+            ->assertOk()
+            ->assertExactJson(['released' => 1, 'skipped' => 3]);
+
+        $this->assertNull($this->currentOwner('held'));
+        $this->assertSame('newer-owner', $this->currentOwner('taken-over'));
+        $this->assertSame('owner', $this->currentOwner('not-in-the-index'));
+    }
+
+    public function test_nothing_is_released_when_the_selection_is_invalid()
+    {
+        $this->putOverlapLock('held', 'owner', Carbon::now()->getTimestamp());
+
+        $held = ['key' => 'held', 'owner' => 'owner'];
+
+        foreach ([[], array_fill(0, 501, $held), [$held, ['key' => 'no-owner']], [$held, 'not-a-lock']] as $locks) {
+            $this->actingAs(new Fakes\User)
+                ->postJson('/horizon/api/locks/release', ['locks' => $locks])
+                ->assertStatus(422);
+        }
+
+        $this->assertSame('owner', $this->currentOwner('held'));
     }
 
     public function test_stranded_locks_are_released_in_bulk()

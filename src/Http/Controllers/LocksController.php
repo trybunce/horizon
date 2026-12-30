@@ -3,7 +3,6 @@
 namespace Laravel\Horizon\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Laravel\Horizon\Locks\CacheLocks;
 use Laravel\Horizon\Locks\LockIndex;
 use Laravel\Horizon\Locks\LockReleaser;
 use Laravel\Horizon\Locks\LockStats;
@@ -82,35 +81,42 @@ class LocksController extends Controller
             'owner' => ['required', 'string', 'max:255'],
         ]);
 
-        if (! $entry = $this->index->find($request->input('key'))) {
-            return response()->json(['message' => 'The lock is not in the lock index.'], 404);
-        }
+        $result = $releaser->releaseHeldBy(
+            $request->input('key'), $request->input('owner'), 'dashboard', $request->user()?->getAuthIdentifier()
+        );
 
-        if (! in_array($entry['kind'] ?? null, ['unique', 'overlap']) || empty($entry['owner'])) {
-            return response()->json(['message' => 'Only unique and overlap locks with a known owner can be released.'], 422);
-        }
+        return match ($result) {
+            'released' => ['released' => true],
+            'not_held' => ['released' => false, 'reason' => 'not_held'],
+            'not_indexed' => response()->json(['message' => 'The lock is not in the lock index.'], 404),
+            'not_releasable' => response()->json(['message' => 'Only unique and overlap locks with a known owner can be released.'], 422),
+            'other_store' => response()->json(['message' => 'The lock is held in another cache store.'], 409),
+            'other_owner' => response()->json(['message' => 'The lock is held by another owner.'], 409),
+        };
+    }
 
-        if (! CacheLocks::isDefaultStore($entry['store'] ?? null)) {
-            return response()->json(['message' => 'The lock is held in another cache store.'], 409);
-        }
+    /**
+     * Release the selected locks, skipping the ones that the given owners no longer hold.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \Laravel\Horizon\Locks\LockReleaser  $releaser
+     * @return array
+     */
+    public function releaseMany(Request $request, LockReleaser $releaser)
+    {
+        $locks = $request->validate([
+            'locks' => ['required', 'array', 'max:500'],
+            'locks.*.key' => ['required', 'string', 'max:1000'],
+            'locks.*.owner' => ['required', 'string', 'max:255'],
+        ])['locks'];
 
-        $holder = CacheLocks::owner(CacheLocks::store(), $entry['key']);
+        $user = $request->user()?->getAuthIdentifier();
 
-        if ($holder === null) {
-            $this->index->forget($entry['key'], $entry['owner']);
+        $released = collect($locks)
+            ->filter(fn ($lock) => $releaser->releaseHeldBy($lock['key'], $lock['owner'], 'dashboard', $user) === 'released')
+            ->count();
 
-            return ['released' => false, 'reason' => 'not_held'];
-        }
-
-        if ($holder !== $request->input('owner')) {
-            return response()->json(['message' => 'The lock is held by another owner.'], 409);
-        }
-
-        if (! $releaser->release($entry, $holder, 'dashboard', $request->user()?->getAuthIdentifier())) {
-            return ['released' => false, 'reason' => 'not_held'];
-        }
-
-        return ['released' => true];
+        return ['released' => $released, 'skipped' => count($locks) - $released];
     }
 
     /**

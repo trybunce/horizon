@@ -27,7 +27,7 @@ They count the jobs each limiter released and dropped and the exceptions it thro
 
 ### The screen shows held locks, skipped dispatches and limits
 
-It lists the unique and overlap locks held by jobs, flagging the stranded ones, the dispatches skipped because a unique lock was held, debounced jobs, and per limiter the jobs held back and dropped over the last 24 hours. A lock can be released from the screen. Tracking is on by default; set `HORIZON_LOCK_INSIGHTS=false` to store nothing. Lock keys and unique IDs are never logged or shown, only a hash.
+It lists the unique and overlap locks held by jobs, flagging the stranded ones, the dispatches skipped because a unique lock was held, debounced jobs, and per limiter the jobs held back and dropped over the last 24 hours. Locks can be released from the screen, one at a time or several selected ones together. Tracking is on by default; set `HORIZON_LOCK_INSIGHTS=false` to store nothing. Lock keys and unique IDs are never logged, only a hash.
 
 ### Skipped dispatches need Laravel 13.25 or a trait
 
