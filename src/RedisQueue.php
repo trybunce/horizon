@@ -685,7 +685,8 @@ class RedisQueue extends BaseQueue
     {
         return tap(parent::pop($queue, $index), function ($result) use ($queue) {
             if ($result) {
-                $this->event($this->getQueue($queue), new JobReserved($result->getReservedJob()));
+                // Redis already handed the job to this worker, so it must run even if recording that fails...
+                rescue(fn () => $this->event($this->getQueue($queue), new JobReserved($result->getReservedJob())));
             }
         });
     }

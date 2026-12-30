@@ -21,8 +21,8 @@ trait EventMap
         ],
 
         Events\JobReserved::class => [
-            Listeners\MarkJobAsReserved::class,
             Listeners\StartTimingJob::class,
+            Listeners\MarkJobAsReserved::class,
             Listeners\UpdateJobMetrics::class.'@reserved',
             Listeners\LogJobLifecycle::class.'@reserved',
         ],
