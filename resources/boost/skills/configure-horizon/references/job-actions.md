@@ -20,7 +20,15 @@ The Failed tab has **Retry Selected** and **Retry All Visible**. Jobs that alrea
 
 ### Stopping a running job kills its worker
 
-**Stop** on the In Progress tab asks the master supervisor on the job's server to kill the worker running it. Redis later puts the reserved job back on its queue, where Horizon fails it at once with "The job was stopped from the dashboard." Horizon remembers stopped jobs for `cancel_expires` minutes (60 by default), so keep that value above the connection's `retry_after` and the longest job timeout, or the job may run again.
+**Stop** on the In Progress tab asks the master supervisor on the job's server to kill the worker running it. The master then puts the reserved job back on its queue within a minute, where Horizon fails it at once with "The job was stopped from the dashboard." With `release_lost_jobs` off, this waits for the connection's `retry_after`. Horizon remembers stopped jobs for `cancel_expires` minutes (60 by default), so keep that value above `retry_after` and the longest job timeout, or the job may run again.
+
+### Jobs of dead workers come back within a minute
+
+A worker that is killed (deploy, out of memory, `kill -9`) leaves its job reserved. The master supervisor on the same server sees that the process is gone and puts the job back on its queue. The lost run counts as an attempt, so a job with no tries left fails. Give every job a limit (`tries` or `retryUntil`), because a job without one that always kills its worker starts again every minute. This is on by default (`release_lost_jobs`, `HORIZON_RELEASE_LOST_JOBS`).
+
+- Turn it off when several servers or containers share one host name. A master only sees the processes of its own one, so a job that still runs on another one would run twice.
+- Use Horizon's `WithoutOverlapping` middleware with `lock_insights` on, so the overlap lock of the lost run is released too. Any other overlap lock stays until it expires, which delays the job, or drops it when it uses `dontRelease()`.
+- Jobs of a server that is gone for good wait for the connection's `retry_after`. So do jobs whose worker's process ID another process now uses, which can happen after a restart. Keep it short but above the longest job, and put long jobs on their own connection.
 
 ### Every action requires the viewHorizon gate
 

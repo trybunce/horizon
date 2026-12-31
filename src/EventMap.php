@@ -21,8 +21,8 @@ trait EventMap
         ],
 
         Events\JobReserved::class => [
-            Listeners\MarkJobAsReserved::class,
             Listeners\StartTimingJob::class,
+            Listeners\MarkJobAsReserved::class,
             Listeners\UpdateJobMetrics::class.'@reserved',
             Listeners\LogJobLifecycle::class.'@reserved',
         ],
@@ -136,6 +136,7 @@ trait EventMap
             Listeners\SampleInsights::class.'@master',
             Listeners\VerifyLockIndex::class,
             Listeners\SampleRedisInsight::class,
+            Listeners\ReleaseLostJobs::class,
         ],
 
         Events\SupervisorLooped::class => [

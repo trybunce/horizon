@@ -219,6 +219,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Release Lost Jobs
+    |--------------------------------------------------------------------------
+    |
+    | A job whose worker was killed stays reserved until the "retry_after" of
+    | its connection runs out. When enabled, the master supervisor puts the
+    | jobs of dead workers on its own machine back within a minute. Turn
+    | this off if servers or containers share one host name, because a
+    | master can only see the processes of the one that it runs in.
+    |
+    */
+
+    'release_lost_jobs' => env('HORIZON_RELEASE_LOST_JOBS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Moving Jobs
     |--------------------------------------------------------------------------
     |

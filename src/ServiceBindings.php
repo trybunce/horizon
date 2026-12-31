@@ -18,6 +18,7 @@ trait ServiceBindings
         Contracts\ExportsMeasurements::class => PrometheusExporter::class,
         Contracts\HorizonCommandQueue::class => RedisHorizonCommandQueue::class,
         JobResourceMeter::class,
+        Listeners\ReleaseLostJobs::class,
         Listeners\RunAlertChecks::class,
         Listeners\SampleInsights::class,
         Listeners\SampleRedisInsight::class,

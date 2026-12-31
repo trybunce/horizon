@@ -85,7 +85,7 @@ Each line starts with `[job:ID]` and carries structured context (`event`, `job_i
 |---|---|
 | `debug` | `job.pending`, `job.reserved`, `job.completed` |
 | `info` | `job.released`, `job.migrated`, `job.retried`, `job.interrupted`, `job.debounced` |
-| `warning` | `job.timed_out`, `job.reservation_expired`, `queue.failed_over`, `unique_lock.*`, `job.rate_limited_dropped`, `job.overlap_dropped`, releases caused by an exception |
+| `warning` | `job.timed_out`, `job.reservation_expired`, `job.worker_lost`, `queue.failed_over`, `unique_lock.*`, `job.rate_limited_dropped`, `job.overlap_dropped`, releases caused by an exception |
 | `error` | `job.failed` |
 
 `job.released` lines carry a release reason: `exception`, `released`, `interrupted`, or a middleware reason (`rate_limited`, `without_overlapping`, `exceptions_throttled`, `throttled_exception`).
@@ -93,6 +93,8 @@ Each line starts with `[job:ID]` and carries structured context (`event`, `job_i
 When an attempt throws but the job will be retried, the failure is kept on the job and shown in a **Previous Attempts** panel. `attempt_exceptions` sets how many are kept per job (default `1`, `0` turns it off).
 
 At start, `php artisan horizon` warns about every supervisor whose `timeout` is not below the `retry_after` of its connection, because long jobs can then run twice.
+
+A supervisor `timeout` of `0` means no time limit. A worker that is scaled down then finishes its job first, however long that takes. A deploy does not wait for such a job: `horizon:terminate` waits no longer than the longest supervisor `timeout`. So prefer a real limit above your longest job.
 
 ### Job State Views and Job Actions
 
@@ -103,11 +105,17 @@ From the dashboard you can:
 - delete a pending or delayed job, or empty a whole queue
 - run a delayed job now (**Perform Now**)
 - retry failed jobs one by one or in bulk
-- stop a running job. The master on that host stops the worker only if the process is one of its own workers. A cancel flag (`cancel_expires`, default 60 minutes) then fails the copy of the job that comes back.
+- stop a running job. The master on that host stops the worker only if the process is one of its own workers. The job comes back within a minute, and a cancel flag (`cancel_expires`, default 60 minutes) then fails it.
 
 Deleting jobs, emptying a queue and `horizon:clear` also release the `ShouldBeUnique` locks of the removed jobs.
 
-If a worker dies mid-job (for example during a deploy or out of memory), its job can no longer report back. The In Progress tab marks such jobs **Stale** once Laravel no longer has them reserved, or once they have been reserved longer than the connection's `retry_after`. Stop is refused for them, and **Clear stale** (or `php artisan horizon:clear-stale-reserved --dry-run`) removes the entries. Laravel itself puts these jobs back on the queue when `retry_after` runs out.
+If a worker dies mid-job (for example during a deploy or out of memory), its job can no longer report back. The master on the same host sees that the worker process is gone and puts the job back on its queue within a minute.
+
+- The lost run counts as an attempt. A job with no tries left goes to the Failed tab, where you can retry it. The **Previous Attempts** panel shows that the worker died. Give every job a limit (`tries` or `retryUntil`): without one, a job that always kills its worker starts again every minute.
+- The overlap lock of the lost run is released too, if the job uses Horizon's [`WithoutOverlapping`](#locks--limits) middleware and `HORIZON_LOCK_INSIGHTS` is on. Any other overlap lock stays until it expires. The job then has to wait for it, or is dropped if it uses `dontRelease()`.
+- Set `HORIZON_RELEASE_LOST_JOBS=false` if several servers or containers share one host name. A master only sees the processes of its own server or container, so it would run a job twice that still runs on another one.
+
+The jobs of a host that is gone for good have no master to do this. A job also looks alive if another process now uses the process ID of its worker, which can happen after a restart of the server or container. Laravel puts these jobs back when the `retry_after` of their connection runs out, so keep `retry_after` short, but always above your longest job. Until then the In Progress tab shows them. It marks a job **Stale** once Laravel no longer has it reserved, or once it has been reserved longer than `retry_after`. Stop is refused for stale jobs, and **Clear stale** (or `php artisan horizon:clear-stale-reserved --dry-run`) removes the entries.
 
 ### Job Arguments and Search
 
@@ -372,6 +380,7 @@ The package also ships Laravel Boost guidelines and the `configure-horizon` and 
 | `HORIZON_FAILURE_GROUPS` | `true` | Group failed jobs by failure |
 | `HORIZON_AUTO_TAGS` | `true` | Tag jobs with the Eloquent models they carry |
 | `HORIZON_RELEASE_STRANDED_UNIQUE_LOCKS` | `true` | Release locks of unique jobs that fail before they start |
+| `HORIZON_RELEASE_LOST_JOBS` | `true` | Put the jobs of dead workers back on their queue within a minute |
 | `HORIZON_LOCK_INSIGHTS` | `true` | Data for the Locks & Limits screen |
 | `HORIZON_INSIGHTS` | `false` | Job cost, fleet resources and restart reasons |
 | `HORIZON_REDIS_INSIGHT` | `true` | Redis memory, eviction policy and key sampling |

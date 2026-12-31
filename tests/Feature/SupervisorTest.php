@@ -348,6 +348,25 @@ class SupervisorTest extends IntegrationTest
     public function test_terminating_processes_that_are_stuck_are_hard_stopped()
     {
         $this->supervisor = $supervisor = new Supervisor($options = $this->supervisorOptions());
+        $options->sleep = 0;
+
+        $supervisor->scale(1);
+        $supervisor->loop();
+        usleep(100 * 1000);
+
+        $process = $supervisor->processes()->first();
+        $supervisor->processPools[0]->markForTermination($process);
+
+        // The default timeout is 60 seconds...
+        $this->travel(61)->seconds();
+        $supervisor->terminatingProcesses();
+
+        $this->assertFalse($process->isRunning());
+    }
+
+    public function test_terminating_processes_without_a_timeout_may_finish_their_job()
+    {
+        $this->supervisor = $supervisor = new Supervisor($options = $this->supervisorOptions());
         $options->timeout = 0;
         $options->sleep = 0;
 
@@ -357,9 +376,11 @@ class SupervisorTest extends IntegrationTest
 
         $process = $supervisor->processes()->first();
         $supervisor->processPools[0]->markForTermination($process);
+
+        $this->travel(1)->days();
         $supervisor->terminatingProcesses();
 
-        $this->assertFalse($process->isRunning());
+        $this->assertTrue($process->isRunning());
     }
 
     public function test_supervisor_process_terminates_all_workers_and_exits_on_full_termination()

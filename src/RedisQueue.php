@@ -248,6 +248,24 @@ class RedisQueue extends BaseQueue
     }
 
     /**
+     * Move the given reserved job payload back onto the queue right away, if it is still reserved.
+     *
+     * The payload of every attempt is different, so a job another worker picked up meanwhile stays with it.
+     *
+     * @param  string|null  $queue
+     * @param  string  $payload
+     * @return bool
+     */
+    public function releaseReserved($queue, $payload)
+    {
+        $key = $this->queueKey($queue);
+
+        return (bool) $this->getConnection()->eval(
+            LuaScripts::performNow(), 3, $key.':reserved', $key, $key.':notify', $payload
+        );
+    }
+
+    /**
      * Change the time the given delayed job payload becomes available, if it is still delayed.
      *
      * @param  string|null  $queue
@@ -685,7 +703,8 @@ class RedisQueue extends BaseQueue
     {
         return tap(parent::pop($queue, $index), function ($result) use ($queue) {
             if ($result) {
-                $this->event($this->getQueue($queue), new JobReserved($result->getReservedJob()));
+                // Redis already handed the job to this worker, so it must run even if recording that fails...
+                rescue(fn () => $this->event($this->getQueue($queue), new JobReserved($result->getReservedJob())));
             }
         });
     }

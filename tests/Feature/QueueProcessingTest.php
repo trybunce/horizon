@@ -8,9 +8,13 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Events\JobReserved;
 use Laravel\Horizon\Events\JobsMigrated;
+use Laravel\Horizon\Listeners\MarkJobAsReserved;
 use Laravel\Horizon\Tests\IntegrationTest;
+use Mockery;
+use RuntimeException;
 
 class QueueProcessingTest extends IntegrationTest
 {
@@ -88,6 +92,21 @@ class QueueProcessingTest extends IntegrationTest
         $this->work();
 
         $this->assertSame('reserved', $status);
+    }
+
+    public function test_a_reserved_job_runs_even_if_horizon_fails_to_record_the_reservation()
+    {
+        $id = Queue::push(new Jobs\BasicJob);
+
+        $listener = Mockery::mock(MarkJobAsReserved::class);
+        $listener->shouldReceive('handle')->once()->andThrow(new RuntimeException('Redis can not be reached.'));
+        $this->app->instance(MarkJobAsReserved::class, $listener);
+
+        $this->work();
+
+        $this->assertSame('completed', Redis::connection('horizon')->hget($id, 'status'));
+        $this->assertSame(0, Redis::connection()->zcard(Queue::connection('redis')->redisKey('default').':reserved'));
+        $this->assertGreaterThan(0, resolve(MetricsRepository::class)->runtimeForJob(Jobs\BasicJob::class));
     }
 
     public function test_stale_reserved_jobs_are_marked_as_pending_after_migrating()
