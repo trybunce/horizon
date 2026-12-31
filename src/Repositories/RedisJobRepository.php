@@ -817,6 +817,28 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     }
 
     /**
+     * Count a worker that died while it ran the given job.
+     *
+     * @param  string  $id
+     * @return void
+     */
+    public function countLostWorker($id)
+    {
+        $this->connection()->hincrby($id, 'lost_workers', 1);
+    }
+
+    /**
+     * Get the number of workers that died while they ran the given job.
+     *
+     * @param  string  $id
+     * @return int
+     */
+    public function lostWorkers($id)
+    {
+        return (int) $this->connection()->hget($id, 'lost_workers');
+    }
+
+    /**
      * Mark the job as released / pending.
      *
      * @param  string  $connection
@@ -1235,6 +1257,9 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
                     'failed_at' => str_replace(',', '.', microtime(true)),
                 ]
             );
+
+            // The "queue:retry" command pushes the job again with the same ID, which then starts from zero...
+            $pipe->hdel($payload->id(), 'lost_workers');
 
             $pipe->expireat(
                 $payload->id(), CarbonImmutable::now()->addMinutes($this->failedJobExpires)->getTimestamp()

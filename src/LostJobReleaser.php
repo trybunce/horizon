@@ -189,19 +189,39 @@ class LostJobReleaser
             return false;
         }
 
+        $payload = new JobPayload($job->payload);
+
+        // Count the worker first, as the next one may pick up the job right away and fail it if it lost too many...
+        if (! $this->timedOut($job, $payload) && method_exists($this->jobs, 'countLostWorker')) {
+            $this->jobs->countLostWorker($job->id);
+        }
+
         if (method_exists($this->jobs, 'clearReserved')) {
             $this->jobs->clearReserved([$job]);
         }
 
-        $this->recordLostWorker($job, new JobPayload($job->payload));
+        $this->recordLostWorker($job, $payload);
 
         return true;
     }
 
     /**
-     * Log that the worker of the given job died, and keep it as a previous attempt of the job.
+     * Determine if the lost run timed out, which was already kept as its cause before its worker was killed.
      *
-     * An attempt that timed out was already kept with its timeout as the cause, before its worker was killed.
+     * Without previous attempts to look at ("attempt_exceptions" is 0), a timeout looks like any other dead worker.
+     *
+     * @param  object  $job
+     * @param  \Laravel\Horizon\JobPayload  $payload
+     * @return bool
+     */
+    protected function timedOut($job, JobPayload $payload)
+    {
+        return collect(json_decode($job->previous_attempts ?? '[]', true))
+            ->contains('attempt', $payload->decoded['attempts'] ?? null);
+    }
+
+    /**
+     * Log that the worker of the given job died, and keep it as a previous attempt of the job.
      *
      * @param  object  $job
      * @param  \Laravel\Horizon\JobPayload  $payload
@@ -219,8 +239,7 @@ class LostJobReleaser
 
         $limit = (int) config('horizon.attempt_exceptions', 1);
 
-        if ($limit < 1 || ! method_exists($this->jobs, 'recordAttempt') ||
-            collect(json_decode($job->previous_attempts ?? '[]', true))->contains('attempt', $attempt)) {
+        if ($limit < 1 || ! method_exists($this->jobs, 'recordAttempt') || $this->timedOut($job, $payload)) {
             return;
         }
 
