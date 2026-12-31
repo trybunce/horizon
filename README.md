@@ -111,7 +111,8 @@ Deleting jobs, emptying a queue and `horizon:clear` also release the `ShouldBeUn
 
 If a worker dies mid-job (for example during a deploy or out of memory), its job can no longer report back. The master on the same host sees that the worker process is gone and puts the job back on its queue within a minute.
 
-- The lost run counts as an attempt. A job with no tries left goes to the Failed tab, where you can retry it. The **Previous Attempts** panel shows that the worker died. Give every job a limit (`tries` or `retryUntil`): without one, a job that always kills its worker starts again every minute.
+- The lost run counts as an attempt. A job with no tries left goes to the Failed tab, where you can retry it. The **Previous Attempts** panel shows that the worker died.
+- A job without a limit on its tries (no `tries` on the job or its supervisor, or a job with `retryUntil`) goes to the Failed tab once 3 workers died while they ran it. Without this, a job that always kills its worker would start again every minute. Runs that timed out do not count, so limit those with `maxExceptions` or `failOnTimeout`. With `attempt_exceptions` set to `0`, Horizon cannot tell them apart and counts them too.
 - The overlap lock of the lost run is released too, if the job uses Horizon's [`WithoutOverlapping`](#locks--limits) middleware and `HORIZON_LOCK_INSIGHTS` is on. Any other overlap lock stays until it expires. The job then has to wait for it, or is dropped if it uses `dontRelease()`.
 - Set `HORIZON_RELEASE_LOST_JOBS=false` if several servers or containers share one host name. A master only sees the processes of its own server or container, so it would run a job twice that still runs on another one.
 
