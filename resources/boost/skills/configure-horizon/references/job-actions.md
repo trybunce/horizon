@@ -24,8 +24,10 @@ The Failed tab has **Retry Selected** and **Retry All Visible**. Jobs that alrea
 
 ### Jobs of dead workers come back within a minute
 
-A worker that is killed (deploy, out of memory, `kill -9`) leaves its job reserved. The master supervisor on the same server sees that the process is gone and puts the job back on its queue. The lost run counts as an attempt, so a job with no tries left fails. Give every job a limit (`tries` or `retryUntil`), because a job without one that always kills its worker starts again every minute. This is on by default (`release_lost_jobs`, `HORIZON_RELEASE_LOST_JOBS`).
+A worker that is killed (deploy, out of memory, `kill -9`) leaves its job reserved. The master supervisor on the same server sees that the process is gone and puts the job back on its queue. The lost run counts as an attempt, so a job with no tries left fails. This is on by default (`release_lost_jobs`, `HORIZON_RELEASE_LOST_JOBS`).
 
+- A job without a limit on its tries (no `tries` on the job or its supervisor, or a job with `retryUntil`) fails with a `WorkerLostException` once 3 workers died while they ran it. Find out what kills the worker before you retry it.
+- Runs that timed out do not count toward those 3, unless `attempt_exceptions` is 0. Limit them with `maxExceptions` or `failOnTimeout` on the job.
 - Turn it off when several servers or containers share one host name. A master only sees the processes of its own one, so a job that still runs on another one would run twice.
 - Use Horizon's `WithoutOverlapping` middleware with `lock_insights` on, so the overlap lock of the lost run is released too. Any other overlap lock stays until it expires, which delays the job, or drops it when it uses `dontRelease()`.
 - Jobs of a server that is gone for good wait for the connection's `retry_after`. So do jobs whose worker's process ID another process now uses, which can happen after a restart. Keep it short but above the longest job, and put long jobs on their own connection.

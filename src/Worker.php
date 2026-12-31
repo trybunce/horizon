@@ -3,10 +3,19 @@
 namespace Laravel\Horizon;
 
 use Illuminate\Queue\Worker as BaseWorker;
+use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Exceptions\WorkerLostException;
 use Throwable;
 
 class Worker extends BaseWorker
 {
+    /**
+     * The number of workers that may die while they run a job without a limit on its tries, before it is failed.
+     *
+     * @var int
+     */
+    const MAX_LOST_WORKERS = 3;
+
     /**
      * The weight of each queue the worker serves.
      *
@@ -117,6 +126,54 @@ class Worker extends BaseWorker
 
             return false;
         }
+    }
+
+    /**
+     * Mark the given job as failed if it has used up its tries, or has no limit on them and keeps losing its worker.
+     *
+     * @param  string  $connectionName
+     * @param  \Illuminate\Contracts\Queue\Job  $job
+     * @param  int  $maxTries
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[\Override]
+    protected function markJobAsFailedIfAlreadyExceedsMaxAttempts($connectionName, $job, $maxTries)
+    {
+        parent::markJobAsFailedIfAlreadyExceedsMaxAttempts($connectionName, $job, $maxTries);
+
+        // The tries of a job are ignored until its retry window has passed, so they are no limit then...
+        $hasLimit = ! $job->retryUntil() && ($job->maxTries() ?? $maxTries) > 0;
+
+        if ($hasLimit || $job->attempts() <= self::MAX_LOST_WORKERS) {
+            return;
+        }
+
+        $lost = $this->lostWorkers($job);
+
+        if ($lost < self::MAX_LOST_WORKERS) {
+            return;
+        }
+
+        $this->failJob($job, $e = new WorkerLostException(
+            "{$job->resolveName()} was not retried: {$lost} workers died while they ran it."
+        ));
+
+        throw $e;
+    }
+
+    /**
+     * Get the number of workers that died while they ran the given job.
+     *
+     * @param  \Illuminate\Contracts\Queue\Job  $job
+     * @return int
+     */
+    protected function lostWorkers($job)
+    {
+        $jobs = app(JobRepository::class);
+
+        return method_exists($jobs, 'lostWorkers') ? $jobs->lostWorkers($job->uuid() ?? $job->getJobId()) : 0;
     }
 
     /**
