@@ -5,6 +5,7 @@ namespace Laravel\Horizon\Tests\Feature;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\Exec;
+use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\ProcessInspector;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Mockery;
@@ -64,5 +65,28 @@ class ProcessInspectorTest extends IntegrationTest
         }
 
         $this->assertFalse(ProcessInspector::isGone($process[1]));
+    }
+
+    public function test_finds_the_other_masters_that_run_on_this_machine()
+    {
+        $exec = Mockery::mock(Exec::class);
+        $exec->shouldReceive('run')->with('pgrep -f [h]orizon')->andReturn(['11', '12', (string) getmypid()]);
+        $exec->shouldReceive('run')->with('pgrep -f horizon:purge')->andReturn([]);
+        $this->app->instance(Exec::class, $exec);
+
+        $host = MasterSupervisor::basename();
+
+        $masters = Mockery::mock(MasterSupervisorRepository::class);
+        $masters->shouldReceive('all')->andReturn([
+            (object) ['name' => "{$host}-aaaa", 'pid' => '11'],
+            // This one crashed. Its process ID is free, or another program has it now...
+            (object) ['name' => "{$host}-bbbb", 'pid' => '13'],
+            (object) ['name' => "{$host}-cccc", 'pid' => (string) getmypid()],
+            (object) ['name' => "{$host}0-dddd", 'pid' => '12'],
+            (object) ['name' => "{$host}-2-eeee", 'pid' => '12'],
+        ]);
+        $this->app->instance(MasterSupervisorRepository::class, $masters);
+
+        $this->assertSame(["{$host}-aaaa"], resolve(ProcessInspector::class)->otherMasters()->pluck('name')->all());
     }
 }

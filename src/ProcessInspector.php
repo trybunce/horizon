@@ -3,6 +3,7 @@
 namespace Laravel\Horizon;
 
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 
@@ -67,6 +68,23 @@ class ProcessInspector
             })
             ->merge(Arr::pluck(app(MasterSupervisorRepository::class)->all(), 'pid'))
             ->all();
+    }
+
+    /**
+     * Get the other master supervisors with the host name of this machine whose process is still there.
+     *
+     * @return \Illuminate\Support\Collection<int, \stdClass>
+     */
+    public function otherMasters()
+    {
+        $host = MasterSupervisor::basename();
+
+        // In a container, this or another program can have the process ID of a master that crashed...
+        $running = array_diff($this->current(), [getmypid()]);
+
+        return collect(app(MasterSupervisorRepository::class)->all())
+            ->filter(fn ($master) => Str::beforeLast($master->name, '-') === $host && in_array($master->pid, $running))
+            ->values();
     }
 
     /**

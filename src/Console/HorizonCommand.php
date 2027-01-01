@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\JobLogger;
 use Laravel\Horizon\MasterSupervisor;
+use Laravel\Horizon\ProcessInspector;
 use Laravel\Horizon\ProvisioningPlan;
 use Symfony\Component\Console\Attribute\AsCommand;
 
@@ -60,6 +61,8 @@ class HorizonCommand extends Command
 
         $this->warnAboutTimeoutMismatches($environment);
 
+        $this->warnAboutOtherMasters();
+
         pcntl_async_signals(true);
 
         pcntl_signal(SIGINT, function () use ($master) {
@@ -88,6 +91,33 @@ class HorizonCommand extends Command
             $this->components->warn($message);
 
             app(JobLogger::class)->log('warning', $message, ['event' => 'supervisor.timeout_exceeds_retry_after'] + $mismatch);
+        }
+    }
+
+    /**
+     * Warn about other master supervisors that already run on this machine.
+     *
+     * @return void
+     */
+    protected function warnAboutOtherMasters()
+    {
+        $pid = getmypid();
+
+        foreach (app(ProcessInspector::class)->otherMasters() as $master) {
+            $message = "Another Horizon [{$master->name}] (process {$master->pid}) already runs on this machine. "
+                .'Both start all workers, and jobs of dead workers are not put back on their queues while both run. '
+                ."Stop the other one with [kill {$master->pid}], or this one with [kill {$pid}].";
+
+            $this->components->warn($message);
+
+            // Horizon must start, also when its log can not be written...
+            rescue(fn () => app(JobLogger::class)->log('warning', $message, [
+                'event' => 'master.already_running',
+                'master' => $master->name,
+                'master_pid' => (int) $master->pid,
+                'pid' => $pid,
+                'host' => MasterSupervisor::basename(),
+            ]), report: false);
         }
     }
 }
