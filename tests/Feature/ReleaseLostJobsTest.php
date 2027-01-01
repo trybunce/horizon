@@ -17,7 +17,6 @@ use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\Middleware\WithoutOverlapping;
 use Laravel\Horizon\Tests\Feature\Concerns\CapturesJobLogs;
 use Laravel\Horizon\Tests\IntegrationTest;
-use Symfony\Component\Process\Process;
 
 class ReleaseLostJobsTest extends IntegrationTest
 {
@@ -395,24 +394,6 @@ class ReleaseLostJobsTest extends IntegrationTest
         for ($i = 0; $i < $times; $i++) {
             Queue::connection('redis')->pop('default')->release();
         }
-    }
-
-    /**
-     * Get the ID of a process that has already ended.
-     *
-     * @return int
-     */
-    protected function deadProcessId()
-    {
-        $process = new Process(['sleep', '10']);
-
-        $process->start();
-
-        $pid = $process->getPid();
-
-        $process->stop();
-
-        return $pid;
     }
 
     /**

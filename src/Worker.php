@@ -3,6 +3,7 @@
 namespace Laravel\Horizon;
 
 use Illuminate\Queue\Worker as BaseWorker;
+use Illuminate\Queue\WorkerOptions;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Exceptions\WorkerLostException;
 use Throwable;
@@ -29,6 +30,20 @@ class Worker extends BaseWorker
      * @var \Laravel\Horizon\WeightedQueueOrder|null
      */
     protected $queueOrder;
+
+    /**
+     * The name of the supervisor that started the worker.
+     *
+     * @var string|null
+     */
+    protected $supervisor;
+
+    /**
+     * The process ID of the supervisor that started the worker.
+     *
+     * @var int|null
+     */
+    protected $supervisorPid;
 
     /**
      * Create a new Horizon worker that shares the dependencies of the given worker.
@@ -58,6 +73,21 @@ class Worker extends BaseWorker
     {
         $this->queueWeights = $weights;
         $this->queueOrder = $order ?? new WeightedQueueOrder;
+
+        return $this;
+    }
+
+    /**
+     * Set the supervisor that started the worker, so the worker stops once that process is gone.
+     *
+     * @param  string  $name
+     * @param  int  $pid
+     * @return $this
+     */
+    public function setSupervisor($name, $pid)
+    {
+        $this->supervisor = $name;
+        $this->supervisorPid = $pid;
 
         return $this;
     }
@@ -174,6 +204,80 @@ class Worker extends BaseWorker
         $jobs = app(JobRepository::class);
 
         return method_exists($jobs, 'lostWorkers') ? $jobs->lostWorkers($job->uuid() ?? $job->getJobId()) : 0;
+    }
+
+    /**
+     * Determine if the worker may take a job now, which it never does without its supervisor.
+     *
+     * After a job, the worker stops before it gets here. This is for a supervisor that was killed while
+     * the worker was booting.
+     *
+     * @param  \Illuminate\Queue\WorkerOptions  $options
+     * @param  string  $connectionName
+     * @param  string  $queue
+     * @return bool
+     */
+    #[\Override]
+    protected function daemonShouldRun(WorkerOptions $options, $connectionName, $queue)
+    {
+        return ! $this->lostSupervisor() && parent::daemonShouldRun($options, $connectionName, $queue);
+    }
+
+    /**
+     * Determine if the worker should stop, which it also does once its supervisor is gone.
+     *
+     * The worker loop asks after each job, after each poll that found none, and while the worker is paused.
+     *
+     * @param  \Illuminate\Queue\WorkerOptions  $options
+     * @param  int  $lastRestart
+     * @param  mixed  ...$arguments  These differ between the versions of Laravel.
+     * @return array|int|null
+     */
+    #[\Override]
+    protected function stopIfNecessary(WorkerOptions $options, $lastRestart, ...$arguments)
+    {
+        // A supervisor that ends normally tells its workers to quit first, so look at the process before the flag...
+        if ($this->lostSupervisor() && ! $this->shouldQuit) {
+            $this->shouldQuit = true;
+
+            $this->logLostSupervisor();
+        }
+
+        return parent::stopIfNecessary($options, $lastRestart, ...$arguments);
+    }
+
+    /**
+     * Determine if the supervisor that started the worker is gone, which gives the worker another parent process.
+     *
+     * @return bool
+     */
+    protected function lostSupervisor()
+    {
+        // The new parent is not always process 1, as systemd and containers can choose another one...
+        return ! is_null($this->supervisorPid) && posix_getppid() !== $this->supervisorPid;
+    }
+
+    /**
+     * Log that the worker stops because its supervisor is gone.
+     *
+     * @return void
+     */
+    protected function logLostSupervisor()
+    {
+        $pid = getmypid();
+
+        // The supervisor read the output of the worker, so a channel that writes to "stderr" fails from now on...
+        rescue(fn () => app(JobLogger::class)->log(
+            'warning',
+            "Supervisor [{$this->supervisor}] (process {$this->supervisorPid}) is gone, so its worker (process {$pid}) stops",
+            [
+                'event' => 'worker.supervisor_lost',
+                'supervisor' => $this->supervisor,
+                'supervisor_pid' => $this->supervisorPid,
+                'pid' => $pid,
+                'host' => MasterSupervisor::basename(),
+            ]
+        ), report: false);
     }
 
     /**

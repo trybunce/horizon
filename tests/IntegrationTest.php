@@ -10,6 +10,7 @@ use Laravel\Horizon\Horizon;
 use Laravel\Horizon\SupervisorCommandString;
 use Laravel\Horizon\WorkerCommandString;
 use Orchestra\Testbench\TestCase;
+use Symfony\Component\Process\Process;
 
 abstract class IntegrationTest extends TestCase
 {
@@ -112,6 +113,24 @@ abstract class IntegrationTest extends TestCase
             $options->sleep = 0;
             $options->maxTries = 1;
         });
+    }
+
+    /**
+     * Get the ID of a process that has already ended.
+     *
+     * @return int
+     */
+    protected function deadProcessId()
+    {
+        $process = new Process(['sleep', '10']);
+
+        $process->start();
+
+        $pid = $process->getPid();
+
+        $process->stop();
+
+        return $pid;
     }
 
     /**

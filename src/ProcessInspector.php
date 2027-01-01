@@ -68,4 +68,16 @@ class ProcessInspector
             ->merge(Arr::pluck(app(MasterSupervisorRepository::class)->all(), 'pid'))
             ->all();
     }
+
+    /**
+     * Determine if there is no process with the given ID on this machine.
+     *
+     * @param  int  $pid
+     * @return bool
+     */
+    public static function isGone($pid)
+    {
+        // Any other error, like a missing permission, means that the process does exist...
+        return $pid > 1 && ! posix_kill($pid, 0) && posix_get_last_error() === PCNTL_ESRCH;
+    }
 }

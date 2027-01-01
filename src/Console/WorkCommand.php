@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Console;
 
 use Illuminate\Queue\Console\WorkCommand as BaseWorkCommand;
+use Laravel\Horizon\ProcessInspector;
 use Laravel\Horizon\QueueCommandString;
 use Laravel\Horizon\WeightedQueueOrder;
 use Laravel\Horizon\Worker;
@@ -50,7 +51,8 @@ class WorkCommand extends BaseWorkCommand
      */
     public function handle()
     {
-        if (config('horizon.fast_termination')) {
+        // Nobody reads the output once the supervisor is gone, and PHP would then end a job in the middle when it prints...
+        if (config('horizon.fast_termination') || $this->option('supervisor')) {
             ignore_user_abort(true);
         }
 
@@ -59,8 +61,27 @@ class WorkCommand extends BaseWorkCommand
                 QueueCommandString::parseWeights($this->option('weights')),
                 $this->laravel->make(WeightedQueueOrder::class)
             );
+
+            if ($this->option('supervisor') && function_exists('posix_getppid')) {
+                $this->worker->setSupervisor($this->option('supervisor'), $this->supervisorPid());
+            }
         }
 
         parent::handle();
+    }
+
+    /**
+     * Get the process ID of the supervisor that started the worker.
+     *
+     * @return int
+     */
+    protected function supervisorPid()
+    {
+        $parent = posix_getppid();
+        $supervisor = (int) getenv('HORIZON_SUPERVISOR_PID');
+
+        // If the supervisor was killed while this worker was booting, the parent is another process by now. Otherwise
+        // the parent counts, because a custom command can put a shell between the supervisor and its worker...
+        return ProcessInspector::isGone($supervisor) ? $supervisor : $parent;
     }
 }

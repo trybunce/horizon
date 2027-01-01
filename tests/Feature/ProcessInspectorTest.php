@@ -43,4 +43,26 @@ class ProcessInspectorTest extends IntegrationTest
 
         $this->assertEquals([1], $inspector->orphaned());
     }
+
+    public function test_tells_if_a_process_is_gone()
+    {
+        $this->assertTrue(ProcessInspector::isGone($this->deadProcessId()));
+        $this->assertFalse(ProcessInspector::isGone(getmypid()));
+
+        // A record without a process ID tells nothing...
+        $this->assertFalse(ProcessInspector::isGone(0));
+    }
+
+    public function test_a_process_of_another_user_is_not_gone()
+    {
+        $process = collect((new Exec)->run('ps -A -o uid= -o pid='))
+            ->map(fn ($line) => sscanf($line, '%d %d'))
+            ->first(fn ($process) => $process[0] !== posix_geteuid() && $process[1] > 1);
+
+        if (is_null($process) || posix_kill($process[1], 0)) {
+            $this->markTestSkipped('There is no process that the current user may not signal.');
+        }
+
+        $this->assertFalse(ProcessInspector::isGone($process[1]));
+    }
 }
