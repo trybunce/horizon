@@ -748,6 +748,7 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
                     'payload' => $payload->value,
                     'updated_at' => $time,
                     'reserved_at' => $time,
+                    'delay' => 0,
                     'pid' => getmypid(),
                     'host' => MasterSupervisor::basename(),
                 ]
@@ -841,6 +842,9 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     /**
      * Mark the job as released / pending.
      *
+     * The job is already back on its queue, so another worker may have reserved it since. It is left
+     * alone then.
+     *
      * @param  string  $connection
      * @param  string  $queue
      * @param  \Laravel\Horizon\JobPayload  $payload
@@ -849,26 +853,21 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      */
     public function released($connection, $queue, JobPayload $payload, $delay = 0)
     {
-        $this->pipeline(function ($pipe) use ($payload, $delay) {
-            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+        $isMarked = $this->connection()->eval(
+            LuaScripts::updateReleasedJob(),
+            2,
+            $payload->id(),
+            'reserved_jobs',
+            $payload->id(),
+            $payload->value,
+            str_replace(',', '.', microtime(true)),
+            $delay,
+            CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
+        );
 
-            $pipe->hmset(
-                $payload->id(), [
-                    'status' => 'pending',
-                    'payload' => $payload->value,
-                    'updated_at' => str_replace(',', '.', microtime(true)),
-                    'delay' => $delay,
-                ]
-            );
-
-            if ($delay > 0) {
-                $this->storeDelayedReference($pipe, $payload, $delay);
-            } else {
-                $pipe->expireat(
-                    $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
-                );
-            }
-        });
+        if ($isMarked && $delay > 0) {
+            $this->delayed($connection, $queue, $payload, $delay);
+        }
     }
 
     /**
@@ -905,6 +904,9 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
     /**
      * Mark the given jobs as released / pending.
      *
+     * The jobs are already on their queue, so another worker may have reserved some of them since.
+     * Those are left alone.
+     *
      * @param  string  $connection
      * @param  string  $queue
      * @param  \Illuminate\Support\Collection  $payloads
@@ -912,20 +914,21 @@ class RedisJobRepository implements CountsFailedJobsByQueue, JobRepository, List
      */
     public function migrated($connection, $queue, Collection $payloads)
     {
-        $this->pipeline(function ($pipe) use ($payloads) {
-            foreach ($payloads as $payload) {
-                $this->removeJobReference($pipe, 'delayed_jobs', $payload);
+        foreach ($payloads->chunk(100) as $chunk) {
+            $ids = $chunk->map(fn ($payload) => $payload->id())->all();
 
-                $pipe->hmset(
-                    $payload->id(), [
-                        'status' => 'pending',
-                        'payload' => $payload->value,
-                        'updated_at' => str_replace(',', '.', microtime(true)),
-                        'delay' => 0,
-                    ]
-                );
-            }
-        });
+            $this->connection()->eval(
+                LuaScripts::updateMigratedJobs(),
+                count($ids) + 1,
+                'delayed_jobs',
+                ...$ids,
+                ...[
+                    str_replace(',', '.', microtime(true)),
+                    ...$ids,
+                    ...$chunk->map(fn ($payload) => $payload->value)->all(),
+                ]
+            );
+        }
     }
 
     /**

@@ -79,13 +79,13 @@ Every new configuration key has a default, so an existing `config/horizon.php` k
 
 Set `HORIZON_LOG_CHANNEL` to a log channel to log every transition a queued job makes. Logging is off when the value is empty.
 
-Each line starts with `[job:ID]` and carries structured context (`event`, `job_id`, `job`, `connection`, `queue`). The log level of each event is fixed, so the channel's own level controls the volume:
+Each line about a job starts with `[job:ID]` and carries structured context (`event`, `job_id`, `job`, `connection`, `queue`). The log level of each event is fixed, so the channel's own level controls the volume:
 
 | Level | Events |
 |---|---|
 | `debug` | `job.pending`, `job.reserved`, `job.completed` |
 | `info` | `job.released`, `job.migrated`, `job.retried`, `job.interrupted`, `job.debounced` |
-| `warning` | `job.timed_out`, `job.reservation_expired`, `job.worker_lost`, `queue.failed_over`, `unique_lock.*`, `job.rate_limited_dropped`, `job.overlap_dropped`, releases caused by an exception |
+| `warning` | `job.timed_out`, `job.reservation_expired`, `job.worker_lost`, `worker.supervisor_lost`, `master.already_running`, `queue.failed_over`, `unique_lock.*`, `job.rate_limited_dropped`, `job.overlap_dropped`, releases caused by an exception |
 | `error` | `job.failed` |
 
 `job.released` lines carry a release reason: `exception`, `released`, `interrupted`, or a middleware reason (`rate_limited`, `without_overlapping`, `exceptions_throttled`, `throttled_exception`).
@@ -93,6 +93,8 @@ Each line starts with `[job:ID]` and carries structured context (`event`, `job_i
 When an attempt throws but the job will be retried, the failure is kept on the job and shown in a **Previous Attempts** panel. `attempt_exceptions` sets how many are kept per job (default `1`, `0` turns it off).
 
 At start, `php artisan horizon` warns about every supervisor whose `timeout` is not below the `retry_after` of its connection, because long jobs can then run twice.
+
+It also warns if another Horizon with the same host name already runs on this machine, for example one that somebody forgot to stop. Both then start all workers, and the jobs of dead workers are not put back on their queues while both run. Stop one of them with `kill PID`, which lets its running jobs finish. If a process manager runs one of them, stop the other one, because the first would come back. `horizon:terminate` stops both. Horizon starts all the same, in case you run two on purpose.
 
 A supervisor `timeout` of `0` means no time limit. A worker that is scaled down then finishes its job first, however long that takes. A deploy does not wait for such a job: `horizon:terminate` waits no longer than the longest supervisor `timeout`. So prefer a real limit above your longest job.
 
@@ -115,8 +117,11 @@ If a worker dies mid-job (for example during a deploy or out of memory), its job
 - A job without a limit on its tries (no `tries` on the job or its supervisor, or a job with `retryUntil`) goes to the Failed tab once 3 workers died while they ran it. Without this, a job that always kills its worker would start again every minute. Runs that timed out do not count, so limit those with `maxExceptions` or `failOnTimeout`. With `attempt_exceptions` set to `0`, Horizon cannot tell them apart and counts them too.
 - The overlap lock of the lost run is released too, if the job uses Horizon's [`WithoutOverlapping`](#locks--limits) middleware and `HORIZON_LOCK_INSIGHTS` is on. Any other overlap lock stays until it expires. The job then has to wait for it, or is dropped if it uses `dontRelease()`.
 - Set `HORIZON_RELEASE_LOST_JOBS=false` if several servers or containers share one host name. A master only sees the processes of its own server or container, so it would run a job twice that still runs on another one.
+- Nothing is put back while two Horizons with the same host name run, because one may not see the processes of the other.
 
-The jobs of a host that is gone for good have no master to do this. A job also looks alive if another process now uses the process ID of its worker, which can happen after a restart of the server or container. Laravel puts these jobs back when the `retry_after` of their connection runs out, so keep `retry_after` short, but always above your longest job. Until then the In Progress tab shows them. It marks a job **Stale** once Laravel no longer has it reserved, or once it has been reserved longer than `retry_after`. Stop is refused for stale jobs, and **Clear stale** (or `php artisan horizon:clear-stale-reserved --dry-run`) removes the entries.
+The jobs of a host that is gone for good have no master to do this, and neither have jobs that ran before the host name of the machine changed (macOS changes it on its own when the network changes). A job also looks alive if another process now uses the process ID of its worker, which can happen after a restart of the server or container. Laravel puts these jobs back when the `retry_after` of their connection runs out, so keep `retry_after` short, but always above your longest job. Until then the In Progress tab shows them. It marks a job **Stale** once Laravel no longer has it reserved, or once it has been reserved longer than `retry_after`. Stop is refused for stale jobs, and **Clear stale** (or `php artisan horizon:clear-stale-reserved --dry-run`) removes the entries.
+
+If a supervisor is killed (for example out of memory), its workers stop on their own, so they do not go on next to the workers of the new supervisor. A worker ends its job first and then takes no new one. Nobody reads its output any more, so a job that logs to `stderr` fails. An idle worker is gone after the `sleep` seconds of its supervisor at the latest, plus the `block_for` of its connection. It still runs a job that comes during this `block_for`, and with a `block_for` of `0` it waits for one. The new supervisor counts the old workers that are still there. So it starts with fewer workers and adds the others as fast as `balanceMaxShift` and `balanceCooldown` allow.
 
 ### Job Arguments and Search
 

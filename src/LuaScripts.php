@@ -576,6 +576,68 @@ LUA;
     }
 
     /**
+     * Get the Lua script for marking a job that was released back onto its queue as pending.
+     *
+     * The payload of every attempt is different, so a job whose record holds another payload was reserved
+     * by another worker since it was released, and is left alone.
+     *
+     * KEYS[1] - The job record hash
+     * KEYS[2] - The reserved jobs sorted set
+     * ARGV[1] - The job ID
+     * ARGV[2] - The payload that was released
+     * ARGV[3] - The current timestamp
+     * ARGV[4] - The delay in seconds
+     * ARGV[5] - The time the job record expires, as a UNIX timestamp
+     *
+     * @return string
+     */
+    public static function updateReleasedJob()
+    {
+        return <<<'LUA'
+            local payload = redis.call('hget', KEYS[1], 'payload')
+
+            if payload and payload ~= ARGV[2] then
+                return 0
+            end
+
+            redis.call('zrem', KEYS[2], ARGV[1])
+            redis.call('hmset', KEYS[1], 'status', 'pending', 'payload', ARGV[2], 'updated_at', ARGV[3], 'delay', ARGV[4])
+            redis.call('expireat', KEYS[1], ARGV[5])
+
+            return 1
+LUA;
+    }
+
+    /**
+     * Get the Lua script for marking delayed jobs that were moved onto their queue as pending.
+     *
+     * The payload of every attempt is different, so a job is only changed while its record still holds
+     * the payload that was moved. A job another worker reserved since the move is left alone.
+     *
+     * KEYS[1] - The delayed jobs sorted set
+     * KEYS[2...] - The job record hashes
+     * ARGV[1] - The current timestamp
+     * ARGV[2...] - The job IDs, then the payloads that were moved, in the order of the job record hashes
+     *
+     * @return string
+     */
+    public static function updateMigratedJobs()
+    {
+        return <<<'LUA'
+            local count = #KEYS - 1
+
+            for i = 1, count do
+                local key = KEYS[i + 1]
+
+                if redis.call('hget', key, 'payload') == ARGV[i + 1 + count] then
+                    redis.call('zrem', KEYS[1], ARGV[i + 1])
+                    redis.call('hmset', key, 'status', 'pending', 'updated_at', ARGV[1], 'delay', 0)
+                end
+            end
+LUA;
+    }
+
+    /**
      * Get the Lua script for marking jobs whose expired reservation was put back on the queue as pending.
      *
      * A job is only changed while its record still describes the reservation that expired: it is

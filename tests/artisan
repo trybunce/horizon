@@ -1,0 +1,19 @@
+<?php
+
+require __DIR__.'/../vendor/autoload.php';
+
+use Illuminate\Contracts\Console\Kernel;
+use Laravel\Horizon\Tests\RedisClusterHelper;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\ConsoleOutput;
+
+use function Orchestra\Testbench\container;
+
+// Configure the application...
+$app = container()->createApplication();
+$app->make('config')->set('queue.default', 'redis');
+
+RedisClusterHelper::configure($app);
+
+// Run the given command. A supervisor started from here finds this file again when it starts its workers...
+exit($app->make(Kernel::class)->handle(new ArgvInput, new ConsoleOutput));

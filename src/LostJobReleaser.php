@@ -143,19 +143,7 @@ class LostJobReleaser
         return $job->status === 'reserved'
             && ($job->host ?? null) === $host
             && (config('queue.connections')[$job->connection]['driver'] ?? null) === 'redis'
-            && $this->processIsGone((int) ($job->pid ?? 0));
-    }
-
-    /**
-     * Determine if there is no process with the given ID on this machine.
-     *
-     * @param  int  $pid
-     * @return bool
-     */
-    protected function processIsGone($pid)
-    {
-        // Any other error, like a missing permission, means that the process does exist...
-        return $pid > 1 && ! posix_kill($pid, 0) && posix_get_last_error() === PCNTL_ESRCH;
+            && ProcessInspector::isGone((int) ($job->pid ?? 0));
     }
 
     /**

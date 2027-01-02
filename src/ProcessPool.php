@@ -181,8 +181,11 @@ class ProcessPool implements Countable
             ? BackgroundProcess::class
             : Process::class;
 
+        // A worker that is still booting when its supervisor is killed can only know it from here...
+        $environment = ['HORIZON_SUPERVISOR_PID' => getmypid()];
+
         return new WorkerProcess($class::fromShellCommandline(
-            $this->options->toWorkerCommand(), $this->options->directory
+            $this->options->toWorkerCommand(), $this->options->directory, $environment
         )->setTimeout(null)->disableOutput(), $this->options);
     }
 
