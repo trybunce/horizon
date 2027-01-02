@@ -31,7 +31,7 @@ A worker that is killed (deploy, out of memory, `kill -9`) leaves its job reserv
 - Turn it off when several servers or containers share one host name. A master only sees the processes of its own one, so a job that still runs on another one would run twice.
 - Nothing is put back while two Horizons with the same host name run, because one may not see the processes of the other. Stop one of them.
 - Use Horizon's `WithoutOverlapping` middleware with `lock_insights` on, so the overlap lock of the lost run is released too. Any other overlap lock stays until it expires, which delays the job, or drops it when it uses `dontRelease()`.
-- Jobs of a server that is gone for good wait for the connection's `retry_after`. So do jobs whose worker's process ID another process now uses, which can happen after a restart. Keep it short but above the longest job, and put long jobs on their own connection.
+- Jobs of a server that is gone for good, or whose host name changed, wait for the connection's `retry_after`. So do jobs whose worker's process ID another process now uses, which can happen after a restart. Keep it short but above the longest job, and put long jobs on their own connection.
 
 ### Every action requires the viewHorizon gate
 
